@@ -1,0 +1,728 @@
+package com.memo.notes.ui.components
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import com.memo.notes.NotesApp
+import com.memo.notes.editor.ImageCache
+import com.memo.notes.ui.theme.LocalIos
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+// ============================================================ 基础
+
+@Composable
+fun T(
+    text: String,
+    modifier: Modifier = Modifier,
+    size: TextUnit = 17.sp,
+    weight: FontWeight = FontWeight.Normal,
+    color: Color = LocalIos.current.label,
+    maxLines: Int = Int.MAX_VALUE,
+    align: TextAlign = TextAlign.Unspecified,
+    family: FontFamily? = null,
+    italic: Boolean = false,
+    underline: Boolean = false,
+    strike: Boolean = false,
+) {
+    val style = TextStyle(
+        color = color,
+        fontSize = size,
+        fontWeight = weight,
+        textAlign = align,
+        fontFamily = family ?: com.memo.notes.editor.AppComposeFonts.family(weight, italic),
+        fontStyle = if (italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
+        textDecoration = when {
+            underline && strike -> androidx.compose.ui.text.style.TextDecoration.combine(
+                listOf(androidx.compose.ui.text.style.TextDecoration.Underline, androidx.compose.ui.text.style.TextDecoration.LineThrough)
+            )
+            underline -> androidx.compose.ui.text.style.TextDecoration.Underline
+            strike -> androidx.compose.ui.text.style.TextDecoration.LineThrough
+            else -> null
+        },
+    )
+    // 含多人表情序列时，交给系统表情绘制（Fluent 没有这类表情）
+    val rich = remember(text) { if (com.memo.notes.editor.EmojiFallback.hasCandidate(text)) com.memo.notes.editor.EmojiFallback.annotate(text) else null }
+    if (rich != null) BasicText(rich, modifier, style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    else BasicText(text, modifier, style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+fun Icon(icon: ImageVector, tint: Color = LocalIos.current.label, size: Dp = 22.dp, modifier: Modifier = Modifier) {
+    Image(icon, contentDescription = null, modifier = modifier.size(size), colorFilter = ColorFilter.tint(tint))
+}
+
+/** iOS 式按下缩放（无水波纹） */
+@Composable
+fun Modifier.pressScale(enabled: Boolean = true, scale: Float = 0.9f, onClick: () -> Unit): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed) scale else 1f, spring(stiffness = 1200f), label = "press")
+    return this
+        .graphicsLayer { scaleX = s; scaleY = s }
+        .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
+}
+
+// ============================================================ Liquid Glass 风格按钮
+
+@Composable
+fun GlassCircle(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    size: Dp = 46.dp,
+    iconSize: Dp = 22.dp,
+    tint: Color = LocalIos.current.label,
+    enabled: Boolean = true,
+    overlay: ImageVector? = null,
+    onClick: () -> Unit,
+) {
+    val c = LocalIos.current
+    Box(
+        modifier
+            .size(size)
+            .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.18f))
+            .clip(CircleShape)
+            .background(c.glass)
+            .border(0.5.dp, c.glassBorder, CircleShape)
+            .pressScale(enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, if (enabled) tint else c.tertiary, iconSize)
+        if (overlay != null) Icon(overlay, c.glass.copy(alpha = 1f), iconSize)
+    }
+}
+
+@Composable
+fun TintCircle(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 46.dp, onClick: () -> Unit) {
+    val c = LocalIos.current
+    Box(
+        modifier
+            .size(size)
+            .shadow(10.dp, CircleShape, ambientColor = c.tint.copy(alpha = 0.3f), spotColor = c.tint.copy(alpha = 0.4f))
+            .clip(CircleShape)
+            .background(c.tint)
+            .pressScale(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, c.onTint, 22.dp)
+    }
+}
+
+@Composable
+fun GlassPill(text: String, modifier: Modifier = Modifier, bold: Boolean = false, onClick: () -> Unit) {
+    val c = LocalIos.current
+    Box(
+        modifier
+            .height(46.dp)
+            .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.18f))
+            .clip(CircleShape)
+            .background(c.glass)
+            .border(0.5.dp, c.glassBorder, CircleShape)
+            .pressScale(onClick = onClick)
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        T(text, size = 17.sp, weight = if (bold) FontWeight.SemiBold else FontWeight.Medium)
+    }
+}
+
+@Composable
+fun GlassCapsule(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    val c = LocalIos.current
+    Row(
+        modifier
+            .height(46.dp)
+            .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.18f))
+            .clip(CircleShape)
+            .background(c.glass)
+            .border(0.5.dp, c.glassBorder, CircleShape)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+fun CapsuleButton(icon: ImageVector, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
+    val c = LocalIos.current
+    Box(
+        Modifier
+            .size(width = 46.dp, height = 46.dp)
+            .pressScale(enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, if (!enabled) c.tertiary else if (active) c.tint else c.label, 22.dp)
+    }
+}
+
+@Composable
+fun CapsuleTextButton(text: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(46.dp)
+            .widthIn(min = 46.dp)
+            .pressScale(onClick = onClick)
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        T(text, size = 19.sp, weight = FontWeight.Medium)
+    }
+}
+
+// ============================================================ 标题 / 分组列表
+
+@Composable
+fun LargeTitle(text: String, subtitle: String? = null) {
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 6.dp)) {
+        T(text, size = 34.sp, weight = FontWeight.Bold, maxLines = 1)
+        if (subtitle != null) T(subtitle, size = 15.sp, color = LocalIos.current.secondary, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+@Composable
+fun SectionHeader(title: String, collapsed: Boolean? = null, onToggle: (() -> Unit)? = null) {
+    val c = LocalIos.current
+    val rot by animateFloatAsState(if (collapsed == true) -90f else 0f, tween(220), label = "chev")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (onToggle != null) Modifier.clickable(remember { MutableInteractionSource() }, null, onClick = onToggle) else Modifier)
+            .padding(start = 20.dp, end = 22.dp, top = 22.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        T(title, size = 22.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1)
+        if (onToggle != null) Icon(Ic.ChevronDown, c.secondary, 18.dp, Modifier.rotate(rot))
+    }
+}
+
+fun groupShape(first: Boolean, last: Boolean, r: Dp = 26.dp): Shape = RoundedCornerShape(
+    topStart = if (first) r else 0.dp,
+    topEnd = if (first) r else 0.dp,
+    bottomStart = if (last) r else 0.dp,
+    bottomEnd = if (last) r else 0.dp,
+)
+
+/** 分组列表中的一行：按下变灰、长按回调（附带按下位置） */
+@Composable
+fun GroupedRow(
+    first: Boolean,
+    last: Boolean,
+    modifier: Modifier = Modifier,
+    separatorStart: Dp = 20.dp,
+    background: Color = LocalIos.current.card,
+    onClick: (() -> Unit)?,
+    onLongPress: ((Offset) -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val c = LocalIos.current
+    var pressed by remember { mutableStateOf(false) }
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = modifier
+            .fillMaxWidth()
+            .background(if (pressed) c.pressed else background)
+            .pointerInput(onClick, onLongPress) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        tryAwaitRelease()
+                        pressed = false
+                    },
+                    onTap = { onClick?.invoke() },
+                    onLongPress = if (onLongPress != null) { o -> onLongPress(o) } else null,
+                )
+            },
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+        if (!last) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = separatorStart)
+                    .fillMaxWidth()
+                    .height(0.5.dp)
+                    .background(c.separator)
+            )
+        }
+    }
+}
+
+// ============================================================ 左右滑动操作
+
+class SwipeAction(val icon: ImageVector, val label: String, val color: Color, val onClick: () -> Unit)
+
+@Composable
+fun SwipeRow(
+    key: Any,
+    openKey: MutableState<Any?>,
+    leading: List<SwipeAction>,
+    trailing: List<SwipeAction>,
+    shape: Shape,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val actionW = with(density) { 74.dp.toPx() }
+    var x by remember { mutableFloatStateOf(0f) }
+    var rowW by remember { mutableIntStateOf(1) }
+    val scope = rememberCoroutineScope()
+    var anim by remember { mutableStateOf<Job?>(null) }
+    fun animateTo(target: Float, then: (() -> Unit)? = null) {
+        anim?.cancel()
+        anim = scope.launch {
+            animate(x, target, animationSpec = spring(dampingRatio = 0.86f, stiffness = 500f)) { v, _ -> x = v }
+            then?.invoke()
+        }
+    }
+    LaunchedEffect(openKey.value) {
+        if (openKey.value != key && x != 0f) animateTo(0f)
+    }
+    val maxRight = if (leading.isEmpty()) 0f else rowW.toFloat()
+    val maxLeft = if (trailing.isEmpty()) 0f else -rowW.toFloat()
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .onSizeChanged { rowW = it.width.coerceAtLeast(1) }
+            .clipToBounds()
+    ) {
+        if (x > 0.5f && leading.isNotEmpty()) {
+            Row(Modifier.matchParentSize()) {
+                val w = with(density) { (x / leading.size).toDp() }
+                leading.forEach { a -> ActionCell(a, w) { animateTo(0f); a.onClick() } }
+            }
+        }
+        if (x < -0.5f && trailing.isNotEmpty()) {
+            Row(Modifier.matchParentSize(), horizontalArrangement = Arrangement.End) {
+                val w = with(density) { (-x / trailing.size).toDp() }
+                trailing.asReversed().forEach { a -> ActionCell(a, w) { animateTo(0f); a.onClick() } }
+            }
+        }
+        Box(
+            Modifier
+                .offset { IntOffset(x.roundToInt(), 0) }
+                .draggable(
+                    state = rememberDraggableState { d ->
+                        anim?.cancel()
+                        x = (x + d).coerceIn(maxLeft, maxRight)
+                    },
+                    orientation = Orientation.Horizontal,
+                    enabled = enabled,
+                    onDragStarted = { openKey.value = key },
+                    onDragStopped = { v ->
+                        when {
+                            x > rowW * 0.55f && leading.isNotEmpty() -> animateTo(0f) { leading.first().onClick() }
+                            x < -rowW * 0.55f && trailing.isNotEmpty() -> animateTo(maxLeft) { trailing.first().onClick(); x = 0f }
+                            x > 0 && (x > actionW * 0.5f * leading.size || v > 800f) -> animateTo(actionW * leading.size)
+                            x < 0 && (-x > actionW * 0.5f * trailing.size || v < -800f) -> animateTo(-actionW * trailing.size)
+                            else -> animateTo(0f)
+                        }
+                    },
+                )
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ActionCell(a: SwipeAction, width: Dp, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .width(width)
+            .fillMaxHeight()
+            .background(a.color)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (width > 40.dp) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(a.icon, Color.White, 22.dp)
+                T(a.label, size = 13.sp, color = Color.White, weight = FontWeight.Medium, maxLines = 1)
+            }
+        }
+    }
+}
+
+// ============================================================ 弹出菜单（仿 iOS 上下文菜单）
+
+class MenuItem(
+    val title: String,
+    val icon: ImageVector? = null,
+    val destructive: Boolean = false,
+    val checked: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/** items 中的 null 表示分组粗分隔线 */
+@Composable
+fun IosMenu(anchor: IntOffset, onDismiss: () -> Unit, items: List<MenuItem?>, alignEnd: Boolean = false) {
+    val c = LocalIos.current
+    val scale = remember { Animatable(0.85f) }
+    LaunchedEffect(Unit) { scale.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 700f)) }
+    Popup(
+        popupPositionProvider = remember(anchor, alignEnd) {
+            object : PopupPositionProvider {
+                override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                    var px = anchorBounds.left + anchor.x - if (alignEnd) popupContentSize.width else 0
+                    var py = anchorBounds.top + anchor.y
+                    if (py + popupContentSize.height > windowSize.height - 40) py = (anchorBounds.top + anchor.y - popupContentSize.height).coerceAtLeast(40)
+                    px = px.coerceIn(24, (windowSize.width - popupContentSize.width - 24).coerceAtLeast(24))
+                    return IntOffset(px, py)
+                }
+            }
+        },
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Column(
+            Modifier
+                .graphicsLayer {
+                    scaleX = scale.value; scaleY = scale.value
+                    alpha = ((scale.value - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                }
+                .width(254.dp)
+                .shadow(24.dp, RoundedCornerShape(22.dp), ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.25f))
+                .clip(RoundedCornerShape(22.dp))
+                .background(c.menuBg)
+                .verticalScroll(rememberScrollState())
+        ) {
+            items.forEachIndexed { i, item ->
+                if (item == null) {
+                    Box(Modifier.fillMaxWidth().height(8.dp).background(c.fill))
+                } else {
+                    if (i > 0 && items[i - 1] != null) Box(Modifier.fillMaxWidth().height(0.5.dp).background(c.separator))
+                    var pressed by remember { mutableStateOf(false) }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(if (pressed) c.pressed else Color.Transparent)
+                            .pointerInput(item) {
+                                detectTapGestures(
+                                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                                    onTap = { onDismiss(); item.onClick() },
+                                )
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.width(22.dp)) {
+                            if (item.checked) Icon(Ic.Check, c.label, 16.dp)
+                        }
+                        T(item.title, size = 17.sp, color = if (item.destructive) c.destructive else c.label, modifier = Modifier.weight(1f), maxLines = 1)
+                        if (item.icon != null) Icon(item.icon, if (item.destructive) c.destructive else c.label, 20.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================================================ 弹窗（iOS 26 样式）
+
+class AlertButton(val text: String, val kind: Kind = Kind.Normal, val enabled: Boolean = true, val onClick: () -> Unit) {
+    enum class Kind { Normal, Cancel, Primary, Destructive }
+}
+
+class AlertField(val value: String, val placeholder: String, val onChange: (String) -> Unit)
+
+@Composable
+fun IosAlert(title: String, message: String? = null, field: AlertField? = null, buttons: List<AlertButton>, onDismiss: () -> Unit) {
+    val c = LocalIos.current
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier
+                .width(300.dp)
+                .shadow(30.dp, RoundedCornerShape(34.dp))
+                .clip(RoundedCornerShape(34.dp))
+                .background(if (c.dark) Color(0xFF2C2C2E) else Color(0xFFF9F9F9))
+                .padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            T(title, size = 17.sp, weight = FontWeight.SemiBold, align = TextAlign.Center)
+            if (message != null) {
+                T(message, size = 14.sp, color = c.label.copy(alpha = 0.8f), align = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+            }
+            if (field != null) {
+                val fr = remember { FocusRequester() }
+                LaunchedEffect(Unit) { fr.requestFocus() }
+                Box(
+                    Modifier
+                        .padding(top = 16.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.fill)
+                        .padding(horizontal = 12.dp, vertical = 11.dp)
+                ) {
+                    if (field.value.isEmpty()) T(field.placeholder, size = 17.sp, color = c.secondary)
+                    BasicTextField(
+                        value = field.value,
+                        onValueChange = field.onChange,
+                        singleLine = true,
+                        textStyle = TextStyle(fontSize = 17.sp, color = c.label, fontFamily = com.memo.notes.editor.AppComposeFonts.family(null)),
+                        cursorBrush = SolidColor(c.tint),
+                        modifier = Modifier.fillMaxWidth().focusRequester(fr),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            buttons.firstOrNull { it.kind == AlertButton.Kind.Primary && it.enabled }?.onClick?.invoke()
+                        }),
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            val vertical = buttons.size > 2
+            if (vertical) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons.forEach { AlertCapsule(it, Modifier.fillMaxWidth()) } }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { buttons.forEach { AlertCapsule(it, Modifier.weight(1f)) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlertCapsule(b: AlertButton, modifier: Modifier) {
+    val c = LocalIos.current
+    val bg = when (b.kind) {
+        AlertButton.Kind.Primary -> if (b.enabled) c.tint else c.fill
+        else -> c.fill
+    }
+    val fg = when (b.kind) {
+        AlertButton.Kind.Primary -> if (b.enabled) c.onTint else c.secondary
+        AlertButton.Kind.Destructive -> c.destructive
+        else -> c.label
+    }
+    Box(
+        modifier
+            .height(48.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .pressScale(b.enabled, 0.96f, onClick = b.onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        T(b.text, size = 17.sp, weight = if (b.kind == AlertButton.Kind.Primary) FontWeight.SemiBold else FontWeight.Medium, color = fg)
+    }
+}
+
+/** 底部弹出面板 */
+@Composable
+fun IosSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val c = LocalIos.current
+    val offset = remember { Animatable(1f) }
+    LaunchedEffect(Unit) { offset.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 500f)) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationY = size.height * offset.value }
+                    .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                    .background(c.groupedBg)
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+// ============================================================ 底部搜索栏
+
+@Composable
+fun BottomSearchBar(
+    query: String,
+    onQuery: (String) -> Unit,
+    active: Boolean,
+    onActive: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    val c = LocalIos.current
+    val focus = LocalFocusManager.current
+    val fr = remember { FocusRequester() }
+    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .weight(1f)
+                .height(50.dp)
+                .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.18f))
+                .clip(CircleShape)
+                .background(c.glass)
+                .border(0.5.dp, c.glassBorder, CircleShape)
+                .clickable(remember { MutableInteractionSource() }, null) { fr.requestFocus() }
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Ic.Search, c.label, 20.dp)
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) T("搜索", size = 17.sp, color = c.secondary)
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQuery,
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 17.sp, color = c.label, fontFamily = com.memo.notes.editor.AppComposeFonts.family(null)),
+                    cursorBrush = SolidColor(c.tint),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(fr)
+                        .onFocusChanged { if (it.isFocused) onActive(true) },
+                )
+            }
+            if (query.isNotEmpty()) {
+                Box(
+                    Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(c.secondary.copy(alpha = 0.6f))
+                        .clickable { onQuery("") },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Ic.Xmark, c.card, 12.dp) }
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        if (active) {
+            GlassCircle(Ic.Xmark, size = 50.dp) {
+                onQuery("")
+                focus.clearFocus()
+                onActive(false)
+            }
+        } else trailing?.invoke()
+    }
+}
+
+// ============================================================ 缩略图
+
+@Composable
+fun Thumb(name: String, modifier: Modifier = Modifier, reqWidth: Int = 160) {
+    val c = LocalIos.current
+    val store = NotesApp.instance.attachments
+    // 缩略图只有 THUMB_DIM 大小；需要更大的（画廊）就读原图，由 ImageCache 按 reqWidth 降采样
+    val file = remember(name, reqWidth) {
+        (if (reqWidth <= com.memo.notes.data.AttachmentStore.THUMB_DIM) store.thumb(name).takeIf { it.exists() } else null)
+            ?: store.file(name)
+    }
+    var bmp by remember(name) { mutableStateOf<ImageBitmap?>(ImageCache.peek(file, reqWidth)?.asImageBitmap()) }
+    LaunchedEffect(name) {
+        if (bmp == null) ImageCache.get(file, reqWidth) { b -> if (b != null) bmp = b.asImageBitmap() }?.let { bmp = it.asImageBitmap() }
+    }
+    Box(modifier.clip(RoundedCornerShape(7.dp)).background(c.fill)) {
+        bmp?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+    }
+}
+
+@Composable
+fun BoxScope.EmptyHint(text: String) {
+    T(text, size = 17.sp, color = LocalIos.current.secondary, modifier = Modifier.align(Alignment.Center))
+}
+
+fun Modifier.onTapOutside(onTap: () -> Unit) = pointerInput(Unit) { detectTapGestures { onTap() } }
+
+@Suppress("unused")
+private fun Float.near(o: Float) = abs(this - o) < 0.5f

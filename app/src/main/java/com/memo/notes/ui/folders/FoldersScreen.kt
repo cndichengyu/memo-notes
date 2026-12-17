@@ -1,0 +1,239 @@
+package com.memo.notes.ui.folders
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.memo.notes.NotesApp
+import com.memo.notes.data.Folder
+import com.memo.notes.data.FolderRef
+import com.memo.notes.data.NotesDb
+import com.memo.notes.ui.LocalIsTop
+import com.memo.notes.ui.Navigator
+import com.memo.notes.ui.Route
+import com.memo.notes.ui.components.AlertButton
+import com.memo.notes.ui.components.AlertField
+import com.memo.notes.ui.components.FloatingTopBar
+import com.memo.notes.ui.components.BottomSearchBar
+import com.memo.notes.ui.components.GlassCircle
+import com.memo.notes.ui.components.GlassPill
+import com.memo.notes.ui.components.GroupedRow
+import com.memo.notes.ui.components.Ic
+import com.memo.notes.ui.components.Icon
+import com.memo.notes.ui.components.IosAlert
+import com.memo.notes.ui.components.IosMenu
+import com.memo.notes.ui.components.LargeTitle
+import com.memo.notes.ui.components.MenuItem
+import com.memo.notes.ui.components.SectionHeader
+import com.memo.notes.ui.components.T
+import com.memo.notes.ui.components.groupShape
+import com.memo.notes.ui.notes.SearchResults
+import com.memo.notes.ui.theme.LocalIos
+import kotlinx.coroutines.launch
+
+private sealed interface FolderDialog {
+    data object New : FolderDialog
+    data class Rename(val folder: Folder) : FolderDialog
+    data class Delete(val folder: Folder) : FolderDialog
+}
+
+private class FolderRowData(val key: String, val ref: FolderRef, val name: String, val count: Int, val folder: Folder?)
+
+@Composable
+fun FoldersScreen(nav: Navigator) {
+    val c = LocalIos.current
+    val repo = NotesApp.instance.repo
+    val state by repo.folders.collectAsStateWithLifecycle(initialValue = null)
+    var editing by rememberSaveable { mutableStateOf(false) }
+    var collapsed by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<FolderDialog?>(null) }
+    var menu by remember { mutableStateOf<Pair<Long, IntOffset>?>(null) }
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val isTop = LocalIsTop.current
+    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 40 } }
+
+    BackHandler(enabled = isTop && (searching || editing)) {
+        if (searching) {
+            searching = false
+            query = ""
+        } else editing = false
+    }
+
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    Box(Modifier.fillMaxSize().background(c.groupedBg)) {
+        if (searching) {
+            SearchResults(query, FolderRef.All, nav, PaddingValues(top = statusTop + 8.dp, bottom = navBottom + 90.dp))
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = statusTop + 62.dp, bottom = navBottom + 96.dp),
+            ) {
+                item(key = "title") { LargeTitle("文件夹") }
+                item(key = "hdr") { SectionHeader("我的手机", collapsed) { collapsed = !collapsed } }
+                val s = state
+                if (!collapsed && s != null) {
+                    val rows = buildList {
+                        add(FolderRowData("all", FolderRef.All, "我的手机全部备忘录", s.total, null))
+                        s.folders.forEach { add(FolderRowData("f${it.id}", FolderRef.Id(it.id), it.name, it.count, it)) }
+                        if (s.trash > 0) add(FolderRowData("trash", FolderRef.Trash, "最近删除", s.trash, null))
+                    }
+                    itemsIndexed(rows, key = { _, r -> r.key }) { i, r ->
+                        val first = i == 0
+                        val last = i == rows.lastIndex
+                        val userFolder = r.folder != null && r.folder.id != NotesDb.DEFAULT_FOLDER_ID
+                        Box(Modifier.padding(horizontal = 16.dp).clip(groupShape(first, last))) {
+                            GroupedRow(
+                                first = first, last = last,
+                                modifier = Modifier.heightIn(min = 54.dp),
+                                separatorStart = if (editing && userFolder) 100.dp else 64.dp,
+                                onClick = {
+                                    if (editing && userFolder) dialog = FolderDialog.Rename(r.folder!!)
+                                    else nav.push(Route.Notes(r.ref, if (r.ref == FolderRef.All) "全部备忘录" else r.name))
+                                },
+                                onLongPress = if (userFolder) { o -> menu = r.folder!!.id to IntOffset(o.x.toInt(), o.y.toInt()) } else null,
+                            ) {
+                                AnimatedVisibility(editing && userFolder, enter = expandHorizontally(), exit = shrinkHorizontally()) {
+                                    Box(Modifier.padding(end = 14.dp)) {
+                                        Box(
+                                            Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(c.destructive)
+                                                .clickable { dialog = FolderDialog.Delete(r.folder!!) },
+                                            contentAlignment = Alignment.Center,
+                                        ) { Box(Modifier.size(width = 11.dp, height = 2.dp).background(Color.White)) }
+                                    }
+                                }
+                                Icon(if (r.ref == FolderRef.Trash) Ic.Trash else Ic.Folder, c.tint, 28.dp)
+                                Spacer(Modifier.width(16.dp))
+                                T(r.name, size = 17.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                                T(r.count.toString(), size = 17.sp, color = c.secondary)
+                                Spacer(Modifier.width(10.dp))
+                                Icon(Ic.ChevronRight, c.tertiary, 15.dp)
+                            }
+                            if (menu?.first == r.folder?.id && r.folder != null) {
+                                IosMenu(
+                                    anchor = menu!!.second,
+                                    onDismiss = { menu = null },
+                                    items = listOf(
+                                        MenuItem("重新命名", Ic.Compose) { dialog = FolderDialog.Rename(r.folder) },
+                                        MenuItem("删除", Ic.Trash, destructive = true) { dialog = FolderDialog.Delete(r.folder) },
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+                // HarmonyOS Sans 许可要求在应用内显著注明所用字体
+                item(key = "credits") {
+                    T("字体：HarmonyOS Sans、Inter　表情：Fluent Emoji", size = 12.sp, color = c.secondary, modifier = Modifier.padding(start = 36.dp, end = 36.dp, top = 24.dp))
+                }
+            }
+        }
+
+        if (!searching) {
+            FloatingTopBar(
+                scrolled = scrolled,
+                smallTitle = "文件夹",
+                right = {
+                    GlassCircle(Ic.FolderPlus, iconSize = 24.dp, overlay = Ic.PlusSmall) { dialog = FolderDialog.New }
+                    Spacer(Modifier.width(10.dp))
+                    GlassPill(if (editing) "完成" else "编辑", bold = editing) { editing = !editing }
+                },
+            )
+        }
+
+        BottomSearchBar(
+            query = query,
+            onQuery = { query = it },
+            active = searching,
+            onActive = { searching = it },
+            modifier = Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding(),
+        ) {
+            GlassCircle(Ic.Compose, size = 50.dp) { nav.push(Route.Editor(null, NotesDb.DEFAULT_FOLDER_ID)) }
+        }
+    }
+
+    when (val d = dialog) {
+        null -> Unit
+        FolderDialog.New, is FolderDialog.Rename -> {
+            val renaming = d as? FolderDialog.Rename
+            var name by remember(d) { mutableStateOf(renaming?.folder?.name ?: "") }
+            var taken by remember(d) { mutableStateOf(false) }
+            IosAlert(
+                title = if (renaming != null) "重新命名文件夹" else "新建文件夹",
+                message = if (taken) "该名称已被使用，请换一个名称。" else "请输入此文件夹的名称。",
+                field = AlertField(name, "名称") { name = it; taken = false },
+                onDismiss = { dialog = null },
+                buttons = listOf(
+                    AlertButton("取消", AlertButton.Kind.Cancel) { dialog = null },
+                    AlertButton("存储", AlertButton.Kind.Primary, enabled = name.isNotBlank()) {
+                        val n = name.trim()
+                        scope.launch {
+                            if (repo.folderNameTaken(n, renaming?.folder?.id)) {
+                                taken = true
+                            } else {
+                                if (renaming != null) repo.renameFolder(renaming.folder.id, n) else repo.createFolder(n)
+                                dialog = null
+                            }
+                        }
+                    },
+                ),
+            )
+        }
+        is FolderDialog.Delete -> IosAlert(
+            title = "删除文件夹“${d.folder.name}”？",
+            message = "此文件夹及其中的 ${d.folder.count} 个备忘录将被删除，备忘录会移到“最近删除”。",
+            onDismiss = { dialog = null },
+            buttons = listOf(
+                AlertButton("取消", AlertButton.Kind.Cancel) { dialog = null },
+                AlertButton("删除", AlertButton.Kind.Destructive) {
+                    scope.launch { repo.deleteFolder(d.folder.id) }
+                    dialog = null
+                },
+            ),
+        )
+    }
+}

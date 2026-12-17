@@ -1,0 +1,177 @@
+<div align="center">
+
+<img src="docs/images/icon.png" width="108" height="108" alt="备忘录图标" />
+
+# 备忘录 · Memo Notes
+
+一款 iOS 风格的安卓原生富文本备忘录  
+**富文本 · 清单 · 表格 · 手绘 · 3D 表情 · 纯本地离线**
+
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/cndichengyu/memo-notes/releases/latest)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Foundation-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/cndichengyu/memo-notes?label=Download%20APK&color=f5b800)](https://github.com/cndichengyu/memo-notes/releases/latest)
+
+</div>
+
+<p align="center">
+  <img src="docs/images/hero.png" width="100%" alt="备忘录主视觉预览" />
+</p>
+
+## 简介
+
+**备忘录（Memo Notes）** 是一款追求原生性能与细腻手感的 Android 备忘录应用。参考 iOS 备忘录的视觉层次与交互习惯，采用 **Kotlin + Jetpack Compose + 原生 EditText 富文本引擎 + 本地 SQLite** 独立实现，不申请联网权限，所有内容与附件均保存在本机。
+
+---
+
+## 下载安装
+
+前往 [**Releases 页面**](https://github.com/cndichengyu/memo-notes/releases/latest) 下载最新的 `memo-notes-v1.0.apk` 直接安装即可。
+
+- **系统要求**：Android 8.0（API 26）及以上
+- **字体与 3D 表情**：依赖 Android 10（API 29）的自定义字体回退接口；Android 8 / 9 设备可正常运行，自动使用系统默认字体与表情
+- **隐私说明**：未声明网络权限，无统计、无广告、无云端上传，数据完全保留在本地
+
+---
+
+## 界面预览
+
+### 富文本与编辑体验
+
+| 富文本排版 | `Aa` 格式面板 | 图片、表格与引用 | 等宽与混排列表 |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/images/note-star.png" width="210" alt="富文本排版" /> | <img src="docs/images/format-panel.png" width="210" alt="格式面板" /> | <img src="docs/images/note-travel.png" width="210" alt="图文与表格" /> | <img src="docs/images/note-meeting.png" width="210" alt="会议纪要与等宽字体" /> |
+
+### 手绘、清单与更多场景
+
+| 手绘涂鸦板 | 涂鸦插图效果 | 待办清单 | 读书笔记与引用 |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/images/sketch.png" width="210" alt="手绘涂鸦板" /> | <img src="docs/images/note-sketch.png" width="210" alt="手绘插图效果" /> | <img src="docs/images/note-todo.png" width="210" alt="待办清单" /> | <img src="docs/images/note-reading.png" width="210" alt="读书笔记" /> |
+
+### 文件夹、画廊视图与搜索
+
+| 文件夹管理 | 画廊卡片视图 | 左滑快捷操作 | 全文搜索高亮 |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/images/folders.png" width="210" alt="文件夹管理" /> | <img src="docs/images/gallery.png" width="210" alt="画廊视图" /> | <img src="docs/images/swipe.png" width="210" alt="左滑操作" /> | <img src="docs/images/search.png" width="210" alt="全文搜索" /> |
+
+<details>
+<summary>展开查看更多截图（列表视图、排序菜单、更多笔记排版）</summary>
+<br />
+
+| 日期分组列表 | 视图与排序菜单 | 列表混排与重点着色 | 下划线与删除线 |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/images/list.png" width="210" alt="列表视图" /> | <img src="docs/images/menu.png" width="210" alt="视图与排序菜单" /> | <img src="docs/images/note-recipe.png" width="210" alt="食谱笔记" /> | <img src="docs/images/note-goals.png" width="210" alt="年度目标" /> |
+
+</details>
+
+### 深色模式
+
+跟随系统深浅色主题自动切换，文字对比度、高亮底色、表格与画板墨色均独立适配：
+
+<p align="center">
+  <img src="docs/images/dark.png" width="100%" alt="深色模式预览" />
+</p>
+
+---
+
+## 功能特性
+
+- **丰富的富文本编辑**
+  - 5 种段落样式：标题、小标题、副标题、正文、等宽字体
+  - 字符格式：粗体、斜体、下划线、删除线，以及紫 / 粉 / 橙 / 绿 / 蓝五色文字与背景高亮
+  - 列表与排版：项目符号、短横线、自动编号列表、可点击勾选清单、块引用与多级缩进（最多 8 级）
+  - 快捷输入：行首输入 `- `、`* ` 或 `1. ` 自动转换为对应列表
+  - 编辑辅助：快照级撤销 / 重做、备忘录内查找与逐项定位、自动识别并打开链接
+- **图片、表格与手绘**
+  - **图片附件**：支持从相册选择或拍照插入；点按图片支持全屏查看、双指缩放与双击放大
+  - **可编辑表格**：正文中内嵌表格卡片，点按进入全屏表格编辑器，支持自由增删行列
+  - **手绘涂鸦**：内置全屏手绘画板，提供 6 色画笔、橡皮擦及撤销 / 重做，完成后自动裁边并插回正文
+- **清爽高效的组织方式**
+  - 自定义文件夹新建、重命名与删除，支持置顶备忘录
+  - 列表按时间自动分组（置顶 / 今天 / 昨天 / 前 7 天 / 前 30 天 / 按月），支持列表与画廊双视图切换
+  - 支持按编辑日期、创建日期、标题排序；支持左滑快捷移动 / 删除、批量多选管理
+  - 内置「最近删除」回收站，30 天后自动清理，并自动回收未引用的附件图片
+  - 全文搜索实时高亮匹配关键词，支持将备忘录作为纯文本分享到其他应用
+- **精心调校的字体与 3D 表情**
+  - 中文采用 **HarmonyOS Sans SC**（常规 + 半粗），英文与数字采用 **Inter** 可变字体，等宽段落使用系统等宽字体
+  - 内置基于 **Microsoft Fluent Emoji 3D** 构建的 CBDT/CBLC 彩色位图字体（`MemoEmoji.ttf`），在编辑器、列表与搜索页全局生效；Fluent 未涵盖的多人 ZWJ 组合与国旗表情自动无感回退到系统表情
+  - 字体文件在 APK 中以未压缩形式存储，运行时直接内存映射（`mmap`），启动快、内存占用低
+
+---
+
+## 技术实现
+
+| 模块 | 实现方案 |
+| :--- | :--- |
+| 语言与 UI | Kotlin 2.5.0 · Jetpack Compose（仅依赖 Foundation，无 Material3 依赖）· 自定义推入转场与预测性返回手势 |
+| 富文本引擎 | 原生 `EditText` + 自定义 Span（`RichEditText` / `ParaSpan` / `RichCharSpan` / 图片与表格 `ReplacementSpan`），兼顾长文输入性能与精细排版 |
+| 文档序列化 | 轻量二进制编码 `DocCodec`，直接读写文本、段落属性、字符样式区间与附件偏移 |
+| 本地存储 | Android 原生 `SQLiteOpenHelper`（开启 WAL 模式）+ 协程 Flow 响应式查询，无 ORM / 注解处理器开销 |
+| 表情字体构建 | `tools/emoji/` 提供基于 `fonttools`、`pillow`、`uharfbuzz`、`pngquant` 的完整构建与塑形验证脚本 |
+
+### 目录结构
+
+```text
+app/src/main/
+├── assets/
+│   ├── emoji/          # MemoEmoji.ttf（Fluent 3D 位图字体）及 MIT 许可
+│   └── fonts/          # HarmonyOS Sans SC、Inter 字体文件及对应许可
+└── java/com/memo/notes/
+    ├── doc/            # 文档模型（NoteDoc）与二进制编解码（DocCodec）
+    ├── data/           # SQLite 数据库、Repository、图片附件存储与清理
+    ├── editor/         # RichEditText、Span 绘制、字体回退（AppFonts）、图片缓存
+    └── ui/
+        ├── folders/    # 文件夹页
+        ├── notes/      # 备忘录列表、画廊视图、搜索页
+        ├── editor/     # 编辑页、格式面板、表格编辑器、手绘画板、图片查看器
+        ├── components/ # 玻璃质感悬浮栏、弹出菜单、弹窗、矢量图标
+        └── theme/      # 浅色 / 深色配色体系
+tools/
+├── env.example.sh      # 命令行构建环境变量模板
+└── emoji/              # Fluent 3D 表情字体生成与校验脚本（见 tools/emoji/README.md）
+```
+
+---
+
+## 从源码构建
+
+### 环境要求
+
+- **JDK 21**
+- **Android SDK**（`compileSdk 37` minor 2、`targetSdk 36`、`minSdk 26`）
+- **Gradle 9.9.2**（已内置 Gradle Wrapper，无需手动安装）
+
+### 构建步骤
+
+可以直接使用最新版 Android Studio 打开项目构建，也可以通过命令行编译：
+
+```bash
+git clone https://github.com/cndichengyu/memo-notes.git
+cd memo-notes
+
+# 可选：按本机 SDK 路径配置环境变量
+cp tools/env.example.sh tools/env.sh
+# 编辑 tools/env.sh 后执行
+source tools/env.sh
+
+# 编译正式版 APK
+./gradlew assembleRelease
+```
+
+编译产物位于 `app/build/outputs/apk/release/app-release.apk`。
+
+> **提示**：
+> - `release` 构建已启用 R8 混淆与资源压缩；默认使用本地 debug 签名方便直接安装测试，如需上架分发请配置自己的 `signingConfig`。
+> - 仅在 `debug` 构建中包含一个 `DemoSeedActivity`，可用于向空数据库填充演示备忘录（`adb shell am start -n com.memo.notes/.DemoSeedActivity`，注意会清空当前调试数据）；`release` 构建不包含此入口。
+> - 如需重新生成 3D 表情字体，请参阅 [tools/emoji/README.md](tools/emoji/README.md)。
+
+---
+
+## 开源许可与致谢
+
+- 本项目源代码基于 [**GNU General Public License v3.0 (GPL-3.0)**](LICENSE) 开源。
+- 随应用打包的第三方字体与表情资源分别遵循其原始许可，许可原文均保留于 `app/src/main/assets/` 对应目录下：
+  - **HarmonyOS Sans SC** — 版权归华为终端有限公司所有，遵循 [HarmonyOS Sans Fonts License Agreement](app/src/main/assets/fonts/LICENSE-HarmonyOS-Sans.txt)（未修改原文件，随本应用一并分发）
+  - **Inter** — 遵循 [SIL Open Font License 1.1](app/src/main/assets/fonts/LICENSE-Inter.txt)
+  - **Fluent Emoji 3D** — 基于 [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji)，遵循 [MIT License](app/src/main/assets/emoji/LICENSE-fluentui-emoji.txt)

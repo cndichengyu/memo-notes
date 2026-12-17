@@ -1,0 +1,82 @@
+package com.memo.notes
+
+import android.app.Application
+import com.memo.notes.data.AttachmentStore
+import com.memo.notes.data.NotesDb
+import com.memo.notes.data.NotesRepository
+import com.memo.notes.doc.CharKind
+import com.memo.notes.doc.CharRun
+import com.memo.notes.doc.DocCodec
+import com.memo.notes.doc.ListKind
+import com.memo.notes.doc.NoteDoc
+import com.memo.notes.doc.ParaAttrs
+import com.memo.notes.doc.ParaStyle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class NotesApp : Application() {
+    lateinit var repo: NotesRepository
+        private set
+    lateinit var attachments: AttachmentStore
+        private set
+
+    /** 比页面活得久的后台任务（离开编辑页时的最终保存等） */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+        com.memo.notes.editor.AppFonts.init(this)
+        repo = NotesRepository(this)
+        attachments = AttachmentStore(this)
+        appScope.launch(Dispatchers.IO) {
+            repo.purgeOldTrash()
+            attachments.gc(repo.referencedFiles())
+            if (!prefs.getBoolean("seeded", false)) {
+                if (repo.noteCount() == 0) seedWelcome()
+                prefs.edit().putBoolean("seeded", true).apply()
+            }
+        }
+    }
+
+    /** 首次启动的示例备忘录，展示各类格式 */
+    private suspend fun seedWelcome() {
+        val lines = listOf(
+            "欢迎使用备忘录" to ParaAttrs.TITLE,
+            "一、富文本格式一览" to ParaAttrs(style = ParaStyle.HEADING),
+            "点按键盘上方的 Aa 打开格式面板，可以设置标题、小标题、副标题、正文和等宽字体。" to ParaAttrs.BODY,
+            "支持粗体、斜体、下划线、删除线，以及紫粉橙绿蓝五种颜色和高亮。" to ParaAttrs.BODY,
+            "列表与清单" to ParaAttrs(style = ParaStyle.SUBHEADING),
+            "项目符号列表" to ParaAttrs(list = ListKind.BULLET),
+            "短横线列表" to ParaAttrs(list = ListKind.DASH),
+            "编号列表会自动编号" to ParaAttrs(list = ListKind.NUMBER),
+            "第二项" to ParaAttrs(list = ListKind.NUMBER),
+            "点按圆圈勾选清单项" to ParaAttrs(list = ListKind.CHECK, checked = true),
+            "未完成的事项" to ParaAttrs(list = ListKind.CHECK),
+            "“块引用”会在左侧显示一条竖线。" to ParaAttrs(quote = true),
+            "在行首输入 “- ”、“* ” 或 “1. ” 会自动变成列表。" to ParaAttrs.BODY,
+            "表情使用 Fluent 3D 风格 😀🎉👍🏻❤️ 1️⃣ ✅ 📝" to ParaAttrs.BODY,
+        )
+        val text = lines.joinToString("\n") { it.first }
+        fun range(sub: String): Pair<Int, Int> { val i = text.indexOf(sub); return i to i + sub.length }
+        val runs = ArrayList<CharRun>()
+        range("粗体").let { runs += CharRun(CharKind.BOLD, it.first, it.second) }
+        range("斜体").let { runs += CharRun(CharKind.ITALIC, it.first, it.second) }
+        range("下划线").let { runs += CharRun(CharKind.UNDERLINE, it.first, it.second) }
+        range("删除线").let { runs += CharRun(CharKind.STRIKE, it.first, it.second) }
+        range("紫粉橙绿蓝五种颜色").let { runs += CharRun(CharKind.COLOR, it.first, it.second, 0) }
+        range("高亮").let { runs += CharRun(CharKind.HIGHLIGHT, it.first, it.second, 2) }
+        range("Aa").let { runs += CharRun(CharKind.BOLD, it.first, it.second) }
+        val doc = NoteDoc(text, lines.map { it.second }, runs, emptyList())
+        repo.save(null, NotesDb.DEFAULT_FOLDER_ID, doc, DocCodec.encode(doc), touch = true)
+    }
+
+    companion object {
+        lateinit var instance: NotesApp
+            private set
+    }
+}

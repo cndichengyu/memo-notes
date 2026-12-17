@@ -1,0 +1,628 @@
+package com.memo.notes.ui.notes
+
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.memo.notes.NotesApp
+import com.memo.notes.data.FolderRef
+import com.memo.notes.data.NoteSummary
+import com.memo.notes.data.NotesDb
+import com.memo.notes.data.SortOrder
+import com.memo.notes.doc.DocCodec
+import com.memo.notes.editor.DocSpannable
+import com.memo.notes.ui.Dates
+import com.memo.notes.ui.LocalIsTop
+import com.memo.notes.ui.Navigator
+import com.memo.notes.ui.Route
+import com.memo.notes.ui.components.AlertButton
+import com.memo.notes.ui.components.BottomSearchBar
+import com.memo.notes.ui.components.FloatingTopBar
+import com.memo.notes.ui.components.GlassCircle
+import com.memo.notes.ui.components.GlassPill
+import com.memo.notes.ui.components.GroupedRow
+import com.memo.notes.ui.components.Ic
+import com.memo.notes.ui.components.Icon
+import com.memo.notes.ui.components.IosAlert
+import com.memo.notes.ui.components.IosMenu
+import com.memo.notes.ui.components.IosSheet
+import com.memo.notes.ui.components.LargeTitle
+import com.memo.notes.ui.components.MenuItem
+import com.memo.notes.ui.components.SectionHeader
+import com.memo.notes.ui.components.SwipeAction
+import com.memo.notes.ui.components.SwipeRow
+import com.memo.notes.ui.components.T
+import com.memo.notes.ui.components.Thumb
+import com.memo.notes.ui.components.groupShape
+import com.memo.notes.ui.components.pressScale
+import com.memo.notes.ui.theme.LocalIos
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private sealed interface Confirm {
+    data class DeleteForever(val ids: List<Long>) : Confirm
+    data object EmptyTrash : Confirm
+    data class Deleted(val id: Long) : Confirm
+}
+
+@Composable
+fun NotesScreen(route: Route.Notes, nav: Navigator) {
+    val c = LocalIos.current
+    val app = NotesApp.instance
+    val repo = app.repo
+    val ref = route.ref
+    val trash = ref == FolderRef.Trash
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val isTop = LocalIsTop.current
+
+    var sort by remember { mutableStateOf(SortOrder.entries.getOrElse(app.prefs.getInt("sort", 0)) { SortOrder.MODIFIED }) }
+    var gallery by remember { mutableStateOf(app.prefs.getBoolean("gallery", false)) }
+    val notes by remember(ref, sort) { repo.notes(ref, sort) }.collectAsStateWithLifecycle(initialValue = null)
+    val folders by repo.folders.collectAsStateWithLifecycle(initialValue = null)
+    val title = (ref as? FolderRef.Id)?.let { id -> folders?.folders?.firstOrNull { it.id == id.id }?.name } ?: route.title
+
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    val selected = remember { mutableStateListOf<Long>() }
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var topMenu by remember { mutableStateOf(false) }
+    var rowMenu by remember { mutableStateOf<Pair<Long, IntOffset>?>(null) }
+    var moving by remember { mutableStateOf<List<Long>?>(null) }
+    var confirm by remember { mutableStateOf<Confirm?>(null) }
+    val openKey = remember { mutableStateOf<Any?>(null) }
+    val listState = rememberLazyListState()
+    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 60 } }
+
+    BackHandler(enabled = isTop && (searching || selecting)) {
+        if (searching) {
+            searching = false; query = ""
+        } else {
+            selecting = false; selected.clear()
+        }
+    }
+
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val newFolderId = (ref as? FolderRef.Id)?.id ?: NotesDb.DEFAULT_FOLDER_ID
+
+    fun open(n: NoteSummary) {
+        if (selecting) {
+            if (n.id in selected) selected.remove(n.id) else selected.add(n.id)
+        } else nav.push(Route.Editor(n.id, n.folderId))
+    }
+
+    val actions = remember(trash) {
+        NoteActions(
+            pin = { n -> scope.launch { repo.setPinned(n.id, !n.pinned) } },
+            trash = { n -> scope.launch { repo.trash(n.id) } },
+            move = { n -> moving = listOf(n.id) },
+            share = { n -> scope.launch { shareNote(context, n.id) } },
+            restore = { n -> scope.launch { repo.restore(n.id) } },
+            deleteForever = { n -> confirm = Confirm.DeleteForever(listOf(n.id)) },
+        )
+    }
+
+    Box(Modifier.fillMaxSize().background(c.groupedBg)) {
+        val list = notes
+        when {
+            searching && query.isNotBlank() ->
+                SearchResults(query, ref, nav, PaddingValues(top = statusTop + 8.dp, bottom = navBottom + 90.dp))
+            gallery && !trash && list != null -> GalleryGrid(
+                title = title, notes = list, topPad = statusTop + 62.dp, bottomPad = navBottom + 96.dp,
+                onOpen = ::open, selecting = selecting, selected = selected,
+            )
+            else -> LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = statusTop + 62.dp, bottom = navBottom + 96.dp),
+            ) {
+                item(key = "title") { LargeTitle(title, list?.let { "${it.size} 个备忘录" }) }
+                if (trash && list != null && list.isNotEmpty()) {
+                    item(key = "trashnote") {
+                        T(
+                            "备忘录在删除后会在这里保留最多 30 天，之后将被永久删除。",
+                            size = 13.sp, color = c.secondary,
+                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 2.dp),
+                        )
+                    }
+                }
+                if (list != null && list.isEmpty()) {
+                    item(key = "empty") {
+                        Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) {
+                            T("无备忘录", size = 17.sp, color = c.secondary)
+                        }
+                    }
+                }
+                if (list != null) {
+                    val sections = groupNotes(list, sort, trash)
+                    for ((header, rows) in sections) {
+                        item(key = "h:$header") { SectionHeader(header) }
+                        itemsIndexed(rows, key = { _, n -> n.id }) { i, n ->
+                            NoteRow(
+                                n = n, first = i == 0, last = i == rows.lastIndex,
+                                sort = sort, trash = trash, showFolder = ref == FolderRef.All,
+                                selecting = selecting, isSelected = n.id in selected,
+                                openKey = openKey, actions = actions,
+                                menuOpen = rowMenu?.first == n.id, menuAnchor = rowMenu?.second,
+                                onOpen = { open(n) },
+                                onMenu = { off -> rowMenu = n.id to off },
+                                onDismissMenu = { rowMenu = null },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!(searching && query.isNotBlank())) {
+            FloatingTopBar(
+                scrolled = scrolled,
+                smallTitle = title,
+                left = { GlassCircle(Ic.ChevronLeft) { nav.pop() } },
+                right = {
+                    if (selecting) {
+                        GlassPill("完成", bold = true) { selecting = false; selected.clear() }
+                    } else {
+                        Box {
+                            GlassCircle(Ic.Ellipsis) { topMenu = true }
+                            if (topMenu) {
+                                IosMenu(
+                                    anchor = IntOffset(0, 140), alignEnd = true,
+                                    onDismiss = { topMenu = false },
+                                    items = if (trash) listOf(
+                                        MenuItem("选择备忘录", Ic.SelectCircle) { selecting = true },
+                                        MenuItem("全部删除", Ic.Trash, destructive = true) { confirm = Confirm.EmptyTrash },
+                                    ) else listOf(
+                                        if (gallery) MenuItem("以列表显示", Ic.ListIcon) { gallery = false; app.prefs.edit().putBoolean("gallery", false).apply() }
+                                        else MenuItem("以画廊显示", Ic.Gallery) { gallery = true; app.prefs.edit().putBoolean("gallery", true).apply() },
+                                        MenuItem("选择备忘录", Ic.SelectCircle) { selecting = true },
+                                        null,
+                                        MenuItem("按编辑日期排序", checked = sort == SortOrder.MODIFIED) { sort = SortOrder.MODIFIED; app.prefs.edit().putInt("sort", 0).apply() },
+                                        MenuItem("按创建日期排序", checked = sort == SortOrder.CREATED) { sort = SortOrder.CREATED; app.prefs.edit().putInt("sort", 1).apply() },
+                                        MenuItem("按标题排序", checked = sort == SortOrder.TITLE) { sort = SortOrder.TITLE; app.prefs.edit().putInt("sort", 2).apply() },
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
+        if (selecting) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                val ids = selected.toList()
+                if (trash) {
+                    GlassPill(if (ids.isEmpty()) "全部恢复" else "恢复") {
+                        val targets = ids.ifEmpty { list.orEmpty().map { it.id } }
+                        scope.launch { targets.forEach { repo.restore(it) } }
+                        selecting = false; selected.clear()
+                    }
+                    GlassPill(if (ids.isEmpty()) "全部删除" else "删除") {
+                        confirm = if (ids.isEmpty()) Confirm.EmptyTrash else Confirm.DeleteForever(ids)
+                    }
+                } else {
+                    GlassPill("移动") { if (ids.isNotEmpty()) moving = ids }
+                    GlassPill("删除") {
+                        if (ids.isNotEmpty()) {
+                            scope.launch { ids.forEach { repo.trash(it) } }
+                            selecting = false; selected.clear()
+                        }
+                    }
+                }
+            }
+        } else {
+            BottomSearchBar(
+                query = query,
+                onQuery = { query = it },
+                active = searching,
+                onActive = { searching = it },
+                modifier = Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding(),
+            ) {
+                if (!trash) GlassCircle(Ic.Compose, size = 50.dp) { nav.push(Route.Editor(null, newFolderId)) }
+            }
+        }
+    }
+
+    moving?.let { ids ->
+        MoveSheet(
+            currentFolder = (ref as? FolderRef.Id)?.id,
+            onDismiss = { moving = null },
+            onPick = { fid ->
+                scope.launch { ids.forEach { repo.move(it, fid) } }
+                moving = null
+                selecting = false; selected.clear()
+            },
+        )
+    }
+
+    when (val d = confirm) {
+        null -> Unit
+        is Confirm.DeleteForever -> IosAlert(
+            title = if (d.ids.size == 1) "永久删除此备忘录？" else "永久删除 ${d.ids.size} 个备忘录？",
+            message = "此操作不能撤销。",
+            onDismiss = { confirm = null },
+            buttons = listOf(
+                AlertButton("取消", AlertButton.Kind.Cancel) { confirm = null },
+                AlertButton("删除", AlertButton.Kind.Destructive) {
+                    scope.launch { d.ids.forEach { repo.deleteForever(it) } }
+                    confirm = null; selecting = false; selected.clear()
+                },
+            ),
+        )
+        Confirm.EmptyTrash -> IosAlert(
+            title = "删除全部备忘录？",
+            message = "“最近删除”中的所有备忘录将被永久删除，此操作不能撤销。",
+            onDismiss = { confirm = null },
+            buttons = listOf(
+                AlertButton("取消", AlertButton.Kind.Cancel) { confirm = null },
+                AlertButton("全部删除", AlertButton.Kind.Destructive) {
+                    scope.launch { repo.emptyTrash() }
+                    confirm = null; selecting = false; selected.clear()
+                },
+            ),
+        )
+        is Confirm.Deleted -> Unit
+    }
+}
+
+class NoteActions(
+    val pin: (NoteSummary) -> Unit,
+    val trash: (NoteSummary) -> Unit,
+    val move: (NoteSummary) -> Unit,
+    val share: (NoteSummary) -> Unit,
+    val restore: (NoteSummary) -> Unit,
+    val deleteForever: (NoteSummary) -> Unit,
+)
+
+/** 置顶在前，其余按日期分组；按标题排序时不分组 */
+fun groupNotes(list: List<NoteSummary>, sort: SortOrder, trash: Boolean): List<Pair<String, List<NoteSummary>>> {
+    val out = LinkedHashMap<String, MutableList<NoteSummary>>()
+    val now = System.currentTimeMillis()
+    for (n in list) {
+        val key = when {
+            trash -> Dates.section(n.deleted ?: n.modified, now)
+            n.pinned -> "置顶"
+            sort == SortOrder.TITLE -> "备忘录"
+            sort == SortOrder.CREATED -> Dates.section(n.created, now)
+            else -> Dates.section(n.modified, now)
+        }
+        out.getOrPut(key) { ArrayList() } += n
+    }
+    return out.map { it.key to it.value }
+}
+
+@Composable
+fun NoteRow(
+    n: NoteSummary,
+    first: Boolean,
+    last: Boolean,
+    sort: SortOrder,
+    trash: Boolean,
+    showFolder: Boolean,
+    selecting: Boolean,
+    isSelected: Boolean,
+    openKey: MutableState<Any?>,
+    actions: NoteActions,
+    menuOpen: Boolean,
+    menuAnchor: IntOffset?,
+    onOpen: () -> Unit,
+    onMenu: (IntOffset) -> Unit,
+    onDismissMenu: () -> Unit,
+    highlight: String? = null,
+) {
+    val c = LocalIos.current
+    val shape = groupShape(first, last)
+    val leading = if (trash || selecting) emptyList() else listOf(
+        SwipeAction(Ic.PinFill, if (n.pinned) "取消置顶" else "置顶", c.tint) { actions.pin(n) }
+    )
+    val trailing = when {
+        selecting -> emptyList()
+        trash -> listOf(
+            SwipeAction(Ic.Trash, "删除", c.destructive) { actions.deleteForever(n) },
+            SwipeAction(Ic.Restore, "恢复", c.purple) { actions.restore(n) },
+        )
+        else -> listOf(
+            SwipeAction(Ic.Trash, "删除", c.destructive) { actions.trash(n) },
+            SwipeAction(Ic.MoveFolder, "移动", c.purple) { actions.move(n) },
+        )
+    }
+    Box(Modifier.padding(horizontal = 16.dp)) {
+        SwipeRow(key = n.id, openKey = openKey, leading = leading, trailing = trailing, shape = shape) {
+            GroupedRow(
+                first = first, last = last,
+                separatorStart = if (selecting) 56.dp else 20.dp,
+                onClick = onOpen,
+                onLongPress = if (selecting) null else { o -> onMenu(IntOffset(o.x.toInt(), o.y.toInt())) },
+            ) {
+                if (selecting) {
+                    Box(
+                        Modifier
+                            .padding(end = 14.dp)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .then(
+                                if (isSelected) Modifier.background(c.tint)
+                                else Modifier.border(1.5.dp, c.tertiary, CircleShape)
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) { if (isSelected) Icon(Ic.Check, c.onTint, 14.dp) }
+                }
+                Column(Modifier.weight(1f).padding(vertical = 11.dp)) {
+                    HighlightText(n.title.ifEmpty { "新备忘录" }, highlight, 17.sp, FontWeight.SemiBold, c.label)
+                    Spacer(Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val ts = when {
+                            trash -> n.modified
+                            sort == SortOrder.CREATED -> n.created
+                            else -> n.modified
+                        }
+                        T(Dates.rowLabel(ts), size = 15.sp, color = c.secondary)
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f)) {
+                            HighlightText(n.snippet.ifEmpty { "无附加文本" }, highlight, 15.sp, FontWeight.Normal, c.secondary)
+                        }
+                    }
+                    if (showFolder && n.folderName != null) {
+                        Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Ic.Folder, c.secondary, 14.dp)
+                            Spacer(Modifier.width(4.dp))
+                            T(n.folderName, size = 13.sp, color = c.secondary, maxLines = 1)
+                        }
+                    }
+                }
+                if (n.thumb != null) {
+                    Spacer(Modifier.width(10.dp))
+                    Thumb(n.thumb, Modifier.size(48.dp))
+                }
+            }
+        }
+        if (menuOpen && menuAnchor != null) {
+            IosMenu(
+                anchor = menuAnchor,
+                onDismiss = onDismissMenu,
+                items = if (trash) listOf(
+                    MenuItem("恢复", Ic.Restore) { actions.restore(n) },
+                    MenuItem("永久删除", Ic.Trash, destructive = true) { actions.deleteForever(n) },
+                ) else listOf(
+                    MenuItem(if (n.pinned) "取消置顶备忘录" else "置顶备忘录", Ic.Pin) { actions.pin(n) },
+                    MenuItem("共享备忘录", Ic.Share) { actions.share(n) },
+                    MenuItem("移动", Ic.MoveFolder) { actions.move(n) },
+                    null,
+                    MenuItem("删除", Ic.Trash, destructive = true) { actions.trash(n) },
+                ),
+            )
+        }
+    }
+}
+
+/** 搜索命中的文字加底色 */
+@Composable
+fun HighlightText(text: String, query: String?, size: androidx.compose.ui.unit.TextUnit, weight: FontWeight, color: androidx.compose.ui.graphics.Color) {
+    val c = LocalIos.current
+    val annotated: AnnotatedString = remember(text, query, c) {
+        buildAnnotatedString {
+            append(com.memo.notes.editor.EmojiFallback.annotate(text))
+            if (!query.isNullOrBlank()) {
+                val lower = text.lowercase()
+                val q = query.trim().lowercase()
+                var i = lower.indexOf(q)
+                while (i >= 0 && q.isNotEmpty()) {
+                    addStyle(SpanStyle(background = c.tint.copy(alpha = 0.35f)), i, i + q.length)
+                    i = lower.indexOf(q, i + q.length)
+                }
+            }
+        }
+    }
+    androidx.compose.foundation.text.BasicText(
+        annotated,
+        style = TextStyle(fontSize = size, fontWeight = weight, color = color, fontFamily = com.memo.notes.editor.AppComposeFonts.family(weight)),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+// ============================================================ 搜索结果
+
+@Composable
+fun SearchResults(query: String, ref: FolderRef, nav: Navigator, padding: PaddingValues) {
+    val c = LocalIos.current
+    val repo = NotesApp.instance.repo
+    val results by produceState<List<NoteSummary>?>(null, query, ref) {
+        if (query.isBlank()) { value = emptyList(); return@produceState }
+        delay(120)
+        value = repo.search(ref, query, SortOrder.MODIFIED)
+    }
+    val openKey = remember { mutableStateOf<Any?>(null) }
+    val noop = remember { NoteActions({}, {}, {}, {}, {}, {}) }
+    LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = padding) {
+        item { LargeTitle("搜索") }
+        val list = results
+        if (query.isBlank()) {
+            item {
+                T(
+                    if (ref == FolderRef.All) "搜索所有备忘录" else "在此文件夹中搜索",
+                    size = 15.sp, color = c.secondary, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            }
+        } else if (list != null && list.isEmpty()) {
+            item {
+                Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
+                    T("无结果", size = 20.sp, weight = FontWeight.SemiBold, color = c.secondary)
+                }
+            }
+        } else if (list != null) {
+            item { SectionHeader("备忘录 · ${list.size}") }
+            itemsIndexed(list, key = { _, n -> n.id }) { i, n ->
+                NoteRow(
+                    n = n, first = i == 0, last = i == list.lastIndex, sort = SortOrder.MODIFIED,
+                    trash = n.deleted != null, showFolder = true, selecting = false, isSelected = false,
+                    openKey = openKey, actions = noop, menuOpen = false, menuAnchor = null,
+                    onOpen = { nav.push(Route.Editor(n.id, n.folderId)) }, onMenu = {}, onDismissMenu = {},
+                    highlight = query,
+                )
+            }
+        }
+    }
+}
+
+// ============================================================ 画廊视图
+
+@Composable
+private fun GalleryGrid(
+    title: String,
+    notes: List<NoteSummary>,
+    topPad: Dp,
+    bottomPad: Dp,
+    onOpen: (NoteSummary) -> Unit,
+    selecting: Boolean,
+    selected: List<Long>,
+) {
+    val c = LocalIos.current
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(150.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPad, bottom = bottomPad),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Box(Modifier.padding(start = 4.dp)) { T(title, size = 34.sp, weight = FontWeight.Bold, maxLines = 1) }
+        }
+        items(notes, key = { it.id }) { n ->
+            val sel = selecting && n.id in selected
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.pressScale(scale = 0.96f) { onOpen(n) }) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.82f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.card)
+                        .border(if (sel) 3.dp else 0.5.dp, if (sel) c.tint else c.separator, RoundedCornerShape(14.dp))
+                ) {
+                    if (n.thumb != null) {
+                        Thumb(n.thumb, Modifier.fillMaxSize(), reqWidth = 600)
+                    } else {
+                        Column(Modifier.padding(12.dp)) {
+                            T(n.title.ifEmpty { "新备忘录" }, size = 12.sp, weight = FontWeight.Bold, maxLines = 2)
+                            Spacer(Modifier.height(4.dp))
+                            T(n.snippet, size = 11.sp, color = c.label.copy(alpha = 0.75f), maxLines = 9)
+                        }
+                    }
+                    if (n.pinned) Icon(Ic.PinFill, c.tint, 16.dp, Modifier.align(Alignment.TopEnd).padding(6.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                T(n.title.ifEmpty { "新备忘录" }, size = 13.sp, weight = FontWeight.SemiBold, maxLines = 1, align = TextAlign.Center)
+                T(Dates.rowLabel(n.modified), size = 12.sp, color = c.secondary, maxLines = 1)
+            }
+        }
+    }
+}
+
+// ============================================================ 移动到文件夹
+
+@Composable
+fun MoveSheet(currentFolder: Long?, onDismiss: () -> Unit, onPick: (Long) -> Unit) {
+    val c = LocalIos.current
+    val folders by NotesApp.instance.repo.folders.collectAsStateWithLifecycle(initialValue = null)
+    IosSheet(onDismiss) {
+        Box(Modifier.fillMaxWidth().padding(16.dp)) {
+            T("选择文件夹", size = 17.sp, weight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+            GlassCircle(Ic.Xmark, size = 40.dp, iconSize = 18.dp, modifier = Modifier.align(Alignment.CenterEnd), onClick = onDismiss)
+        }
+        val list = folders?.folders.orEmpty()
+        T("我的手机", size = 20.sp, weight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, top = 4.dp, bottom = 8.dp))
+        Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(26.dp))) {
+            list.forEachIndexed { i, f ->
+                val current = f.id == currentFolder
+                GroupedRow(
+                    first = i == 0, last = i == list.lastIndex,
+                    modifier = Modifier.height(54.dp),
+                    separatorStart = 64.dp,
+                    onClick = if (current) null else ({ onPick(f.id) }),
+                ) {
+                    Icon(Ic.Folder, if (current) c.tertiary else c.tint, 28.dp)
+                    Spacer(Modifier.width(16.dp))
+                    T(f.name, size = 17.sp, color = if (current) c.secondary else c.label, modifier = Modifier.weight(1f), maxLines = 1)
+                    T(f.count.toString(), size = 17.sp, color = c.secondary)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+suspend fun shareNote(context: Context, id: Long) {
+    val rec = NotesApp.instance.repo.load(id) ?: return
+    val text = DocSpannable.toShareText(DocCodec.decode(rec.body))
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+    }
+    context.startActivity(Intent.createChooser(send, "共享备忘录").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+

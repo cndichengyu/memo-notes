@@ -1,0 +1,55 @@
+package com.memo.notes.ui
+
+import java.util.Calendar
+
+/** 与 iOS 备忘录一致的日期显示与分组 */
+object Dates {
+    private val weekdays = arrayOf("星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六")
+
+    private fun dayStart(ts: Long): Long = Calendar.getInstance().run {
+        timeInMillis = ts
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        timeInMillis
+    }
+
+    private fun daysBetween(ts: Long, now: Long): Int = ((dayStart(now) - dayStart(ts)) / 86_400_000L).toInt()
+
+    private fun two(n: Int) = if (n < 10) "0$n" else "$n"
+
+    /** 列表行里的日期：今天显示时间，昨天，一周内星期几，否则 yyyy/M/d */
+    fun rowLabel(ts: Long, now: Long = System.currentTimeMillis()): String {
+        val c = Calendar.getInstance().apply { timeInMillis = ts }
+        return when (val d = daysBetween(ts, now)) {
+            0 -> "${two(c.get(Calendar.HOUR_OF_DAY))}:${two(c.get(Calendar.MINUTE))}"
+            1 -> "昨天"
+            in 2..6 -> weekdays[c.get(Calendar.DAY_OF_WEEK) - 1]
+            else -> if (d < 0) "${two(c.get(Calendar.HOUR_OF_DAY))}:${two(c.get(Calendar.MINUTE))}"
+            else "${c.get(Calendar.YEAR)}/${c.get(Calendar.MONTH) + 1}/${c.get(Calendar.DAY_OF_MONTH)}"
+        }
+    }
+
+    /** 分组标题：今天 / 昨天 / 前 7 天 / 前 30 天 / M月（今年）/ yyyy年 */
+    fun section(ts: Long, now: Long = System.currentTimeMillis()): String {
+        val d = daysBetween(ts, now)
+        val c = Calendar.getInstance().apply { timeInMillis = ts }
+        val nowYear = Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.YEAR)
+        return when {
+            d <= 0 -> "今天"
+            d == 1 -> "昨天"
+            d < 7 -> "前 7 天"
+            d < 30 -> "前 30 天"
+            c.get(Calendar.YEAR) == nowYear -> "${c.get(Calendar.MONTH) + 1}月"
+            else -> "${c.get(Calendar.YEAR)}年"
+        }
+    }
+
+    /** 编辑页顶部：2026年12月16日 14:59 */
+    fun header(ts: Long): String {
+        val c = Calendar.getInstance().apply { timeInMillis = ts }
+        return "${c.get(Calendar.YEAR)}年${c.get(Calendar.MONTH) + 1}月${c.get(Calendar.DAY_OF_MONTH)}日 " +
+            "${two(c.get(Calendar.HOUR_OF_DAY))}:${two(c.get(Calendar.MINUTE))}"
+    }
+
+    fun daysLeft(deleted: Long, now: Long = System.currentTimeMillis()): Int =
+        (30 - daysBetween(deleted, now)).coerceAtLeast(0)
+}

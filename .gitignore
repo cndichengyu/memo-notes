@@ -1,0 +1,14 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+.kotlin/
+*.apk
+*.aab
+*.keystore
+*.jks
+# 本机构建环境（示例见 tools/env.example.sh）
+tools/env.sh
