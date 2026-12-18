@@ -37,8 +37,9 @@ class AttachmentStore(private val context: Context) {
             val decoded = cr.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
             } ?: return@runCatching null
-            val rotation = cr.openInputStream(uri)?.use { exifRotation(ExifInterface(it)) } ?: 0
+            val rotation = runCatching { cr.openInputStream(uri)?.use { exifRotation(ExifInterface(it)) } ?: 0 }.getOrDefault(0)
             var bmp = scaleToMax(decoded, MAX_DIM)
+            if (bmp !== decoded) decoded.recycle()
             if (rotation != 0) {
                 val m = Matrix().apply { postRotate(rotation.toFloat()) }
                 val r = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
@@ -62,7 +63,9 @@ class AttachmentStore(private val context: Context) {
         FileOutputStream(file(name)).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val t = scaleToMax(bmp, THUMB_DIM)
         FileOutputStream(thumb(name)).use { t.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        Imported(name, bmp.width, bmp.height)
+        val result = Imported(name, bmp.width, bmp.height)
+        if (t !== bmp) t.recycle()
+        result
     }
 
     /** 删除不再被任何备忘录引用的附件 */

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -27,12 +28,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
@@ -48,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -110,6 +116,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
     val trash = ref == FolderRef.Trash
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val density = LocalDensity.current
     val isTop = LocalIsTop.current
 
     var sort by remember { mutableStateOf(SortOrder.entries.getOrElse(app.prefs.getInt("sort", 0)) { SortOrder.MODIFIED }) }
@@ -128,7 +135,13 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     val openKey = remember { mutableStateOf<Any?>(null) }
     val listState = rememberLazyListState()
-    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 60 } }
+    val gridState = rememberLazyGridState()
+    val scrolled by remember {
+        derivedStateOf {
+            if (gallery && !trash) gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 60
+            else listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 60
+        }
+    }
 
     BackHandler(enabled = isTop && (searching || selecting)) {
         if (searching) {
@@ -165,7 +178,8 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
             searching && query.isNotBlank() ->
                 SearchResults(query, ref, nav, PaddingValues(top = statusTop + 8.dp, bottom = navBottom + 90.dp))
             gallery && !trash && list != null -> GalleryGrid(
-                title = title, notes = list, topPad = statusTop + 62.dp, bottomPad = navBottom + 96.dp,
+                title = title, notes = list, sort = sort, gridState = gridState,
+                topPad = statusTop + 62.dp, bottomPad = navBottom + 96.dp,
                 onOpen = ::open, selecting = selecting, selected = selected,
             )
             else -> LazyColumn(
@@ -224,7 +238,8 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                             GlassCircle(Ic.Ellipsis) { topMenu = true }
                             if (topMenu) {
                                 IosMenu(
-                                    anchor = IntOffset(0, 140), alignEnd = true,
+                                    anchor = IntOffset(with(density) { 46.dp.roundToPx() }, with(density) { 54.dp.roundToPx() }),
+                                    alignEnd = true,
                                     onDismiss = { topMenu = false },
                                     items = if (trash) listOf(
                                         MenuItem("选择备忘录", Ic.SelectCircle) { selecting = true },
@@ -374,14 +389,15 @@ fun NoteRow(
     onMenu: (IntOffset) -> Unit,
     onDismissMenu: () -> Unit,
     highlight: String? = null,
+    interactiveActions: Boolean = true,
 ) {
     val c = LocalIos.current
     val shape = groupShape(first, last)
-    val leading = if (trash || selecting) emptyList() else listOf(
+    val leading = if (trash || selecting || !interactiveActions) emptyList() else listOf(
         SwipeAction(Ic.PinFill, if (n.pinned) "取消置顶" else "置顶", c.tint) { actions.pin(n) }
     )
     val trailing = when {
-        selecting -> emptyList()
+        selecting || !interactiveActions -> emptyList()
         trash -> listOf(
             SwipeAction(Ic.Trash, "删除", c.destructive) { actions.deleteForever(n) },
             SwipeAction(Ic.Restore, "恢复", c.purple) { actions.restore(n) },
@@ -392,12 +408,12 @@ fun NoteRow(
         )
     }
     Box(Modifier.padding(horizontal = 16.dp)) {
-        SwipeRow(key = n.id, openKey = openKey, leading = leading, trailing = trailing, shape = shape) {
+        SwipeRow(key = n.id, openKey = openKey, leading = leading, trailing = trailing, shape = shape, enabled = interactiveActions && !selecting) {
             GroupedRow(
                 first = first, last = last,
                 separatorStart = if (selecting) 56.dp else 20.dp,
                 onClick = onOpen,
-                onLongPress = if (selecting) null else { o -> onMenu(IntOffset(o.x.toInt(), o.y.toInt())) },
+                onLongPress = if (selecting || !interactiveActions) null else { o -> onMenu(IntOffset(o.x.toInt(), o.y.toInt())) },
             ) {
                 if (selecting) {
                     Box(
@@ -468,12 +484,13 @@ fun HighlightText(text: String, query: String?, size: androidx.compose.ui.unit.T
         buildAnnotatedString {
             append(com.memo.notes.editor.EmojiFallback.annotate(text))
             if (!query.isNullOrBlank()) {
-                val lower = text.lowercase()
-                val q = query.trim().lowercase()
-                var i = lower.indexOf(q)
-                while (i >= 0 && q.isNotEmpty()) {
-                    addStyle(SpanStyle(background = c.tint.copy(alpha = 0.35f)), i, i + q.length)
-                    i = lower.indexOf(q, i + q.length)
+                val q = query.trim()
+                if (q.isNotEmpty()) {
+                    var i = text.indexOf(q, startIndex = 0, ignoreCase = true)
+                    while (i >= 0 && i + q.length <= text.length) {
+                        addStyle(SpanStyle(background = c.tint.copy(alpha = 0.35f)), i, i + q.length)
+                        i = text.indexOf(q, startIndex = i + q.length, ignoreCase = true)
+                    }
                 }
             }
         }
@@ -495,7 +512,7 @@ fun SearchResults(query: String, ref: FolderRef, nav: Navigator, padding: Paddin
     val results by produceState<List<NoteSummary>?>(null, query, ref) {
         if (query.isBlank()) { value = emptyList(); return@produceState }
         delay(120)
-        value = repo.search(ref, query, SortOrder.MODIFIED)
+        repo.searchFlow(ref, query, SortOrder.MODIFIED).collect { value = it }
     }
     val openKey = remember { mutableStateOf<Any?>(null) }
     val noop = remember { NoteActions({}, {}, {}, {}, {}, {}) }
@@ -523,7 +540,7 @@ fun SearchResults(query: String, ref: FolderRef, nav: Navigator, padding: Paddin
                     trash = n.deleted != null, showFolder = true, selecting = false, isSelected = false,
                     openKey = openKey, actions = noop, menuOpen = false, menuAnchor = null,
                     onOpen = { nav.push(Route.Editor(n.id, n.folderId)) }, onMenu = {}, onDismissMenu = {},
-                    highlight = query,
+                    highlight = query, interactiveActions = false,
                 )
             }
         }
@@ -536,6 +553,8 @@ fun SearchResults(query: String, ref: FolderRef, nav: Navigator, padding: Paddin
 private fun GalleryGrid(
     title: String,
     notes: List<NoteSummary>,
+    sort: SortOrder,
+    gridState: LazyGridState,
     topPad: Dp,
     bottomPad: Dp,
     onOpen: (NoteSummary) -> Unit,
@@ -544,6 +563,7 @@ private fun GalleryGrid(
 ) {
     val c = LocalIos.current
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(150.dp),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPad, bottom = bottomPad),
@@ -577,7 +597,7 @@ private fun GalleryGrid(
                 }
                 Spacer(Modifier.height(8.dp))
                 T(n.title.ifEmpty { "新备忘录" }, size = 13.sp, weight = FontWeight.SemiBold, maxLines = 1, align = TextAlign.Center)
-                T(Dates.rowLabel(n.modified), size = 12.sp, color = c.secondary, maxLines = 1)
+                T(Dates.rowLabel(if (sort == SortOrder.CREATED) n.created else n.modified), size = 12.sp, color = c.secondary, maxLines = 1)
             }
         }
     }
@@ -596,7 +616,13 @@ fun MoveSheet(currentFolder: Long?, onDismiss: () -> Unit, onPick: (Long) -> Uni
         }
         val list = folders?.folders.orEmpty()
         T("我的手机", size = 20.sp, weight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, top = 4.dp, bottom = 8.dp))
-        Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(26.dp))) {
+        Column(
+            Modifier
+                .padding(horizontal = 16.dp)
+                .heightIn(max = 420.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .verticalScroll(rememberScrollState())
+        ) {
             list.forEachIndexed { i, f ->
                 val current = f.id == currentFolder
                 GroupedRow(
@@ -623,6 +649,8 @@ suspend fun shareNote(context: Context, id: Long) {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, text)
     }
-    context.startActivity(Intent.createChooser(send, "共享备忘录").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    runCatching {
+        context.startActivity(Intent.createChooser(send, "共享备忘录").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
 }
 

@@ -146,7 +146,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
         try {
             setText(DocSpannable.build(doc, this), TextView.BufferType.EDITABLE)
             autoLink(text!!, 0, text!!.length)
-            val max = text!!.length - 1
+            val max = (text!!.length - 1).coerceAtLeast(0)
             setSelection(a.coerceIn(0, max), b.coerceIn(0, max))
         } finally {
             suppress--
@@ -309,6 +309,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
 
         // 7) 链接识别（仅当前段落）
         autoLink(s, linkStart.coerceAtMost(s.length), paraEnd(s, insEnd.coerceAtMost(s.length - 1)))
+        if (findMatches.isNotEmpty()) clearFind()
         lastChangeEnd = selectionEnd
     }
 
@@ -638,10 +639,20 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
         post(formatRunnable)
     }
 
+    /** 规范化选区：兼容反向选择（selectionStart > selectionEnd）与无焦点时的 -1 */
+    private fun selRange(s: CharSequence): Pair<Int, Int> {
+        val max = (s.length - 1).coerceAtLeast(0)
+        val rawA = selectionStart
+        val rawB = selectionEnd
+        if (rawA < 0 && rawB < 0) return 0 to 0
+        val a = rawA.coerceIn(0, max)
+        val b = rawB.coerceIn(0, max)
+        return if (a <= b) a to b else b to a
+    }
+
     fun currentFormat(): FormatState {
         val s = text ?: return FormatState()
-        val a = selectionStart.coerceAtLeast(0)
-        val b = selectionEnd.coerceAtLeast(a)
+        val (a, b) = selRange(s)
         val pa = paraAttrsAt(s, a)
         return if (a == b) {
             val t = effectiveTyping(s, a)
@@ -683,8 +694,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
     }
 
     private fun selectedParaRange(s: CharSequence): Pair<Int, Int> {
-        val a = selectionStart.coerceAtLeast(0)
-        var b = selectionEnd.coerceAtLeast(a)
+        var (a, b) = selRange(s)
         if (b > a && s[b - 1] == '\n') b--
         return paraStart(s, a) to paraEnd(s, b)
     }
@@ -726,8 +736,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
     /** B / I / U / S */
     fun toggleChar(kind: CharKind) {
         val s = text ?: return
-        val a = selectionStart
-        val b = selectionEnd
+        val (a, b) = selRange(s)
         if (a == b) {
             val cur = effectiveTyping(s, a)
             typingOverrides[kind] = if (kind in cur) null else 0
@@ -742,8 +751,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
     /** 文字颜色；index < 0 清除颜色和高亮 */
     fun setColor(index: Int) {
         val s = text ?: return
-        val a = selectionStart
-        val b = selectionEnd
+        val (a, b) = selRange(s)
         if (a == b) {
             if (index < 0) {
                 typingOverrides[CharKind.COLOR] = null
@@ -767,10 +775,11 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
 
     fun toggleHighlight(index: Int) {
         val s = text ?: return
-        val a = selectionStart
-        val b = selectionEnd
+        val (a, b) = selRange(s)
         if (a == b) {
-            typingOverrides[CharKind.HIGHLIGHT] = if (CharKind.HIGHLIGHT in effectiveTyping(s, a)) null else index
+            val turningOn = CharKind.HIGHLIGHT !in effectiveTyping(s, a)
+            typingOverrides[CharKind.HIGHLIGHT] = if (turningOn) index else null
+            if (turningOn) typingOverrides[CharKind.COLOR] = null
             lastChangeEnd = a
             scheduleFormatUpdate()
             return
@@ -798,10 +807,9 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
 
     /** 在光标处插入附件，附件独占一段，光标移到附件之后 */
     fun insertAttachment(att: Attachment) = command { s ->
-        var a = selectionStart.coerceAtLeast(0)
-        val b = selectionEnd.coerceAtLeast(a)
+        var (a, b) = selRange(s)
         if (b > a) s.delete(a, b)
-        a = a.coerceAtMost(s.length - 1)
+        a = a.coerceAtMost((s.length - 1).coerceAtLeast(0))
         val ps = paraStart(s, a)
         val here = paraAttrsAt(s, a)
         val lead = a > ps
@@ -912,7 +920,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
             val right = l.getLineRight(line)
             if (xx in left..right) {
                 if (s.getSpans(lineStart, lineStart + 1, ImageAttachmentSpan::class.java).isNotEmpty()) return Hit(HIT_IMAGE, lineStart)
-                if (s.getSpans(lineStart, lineStart + 1, TableAttachmentSpan::class.java).isNotEmpty()) return Hit(HIT_TABLE, lineStart)
+                if (!readOnly && s.getSpans(lineStart, lineStart + 1, TableAttachmentSpan::class.java).isNotEmpty()) return Hit(HIT_TABLE, lineStart)
             }
         }
         if (!hasFocus() && xx <= l.getLineRight(line)) {
@@ -969,8 +977,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
         val s = text ?: return super.onTextContextMenuItem(id)
         when (id) {
             android.R.id.copy, android.R.id.cut -> {
-                val a = selectionStart
-                val b = selectionEnd
+                val (a, b) = selRange(s)
                 if (b > a) clipFragment = DocSpannable.extract(s, a, b)
             }
             android.R.id.paste -> {
@@ -988,8 +995,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
     }
 
     private fun pasteFragment(frag: NoteDoc) = command { s ->
-        val a = selectionStart.coerceAtLeast(0)
-        val b = selectionEnd.coerceAtLeast(a)
+        val (a, b) = selRange(s)
         val here = paraAttrsAt(s, a)
         s.replace(a, b, frag.text)
         val end = a + frag.text.length
@@ -1022,7 +1028,11 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
         var lastEdit = 0L
         var breakNext = true
 
-        fun capture() = Snap(DocSpannable.extract(text!!), selectionStart, selectionEnd)
+        fun capture(): Snap {
+            val s = text!!
+            val (a, b) = selRange(s)
+            return Snap(DocSpannable.extract(s), a, b)
+        }
 
         fun onBeforeEdit() {
             val now = SystemClock.uptimeMillis()
@@ -1097,14 +1107,12 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
         findMatches = IntArray(0)
         findLen = query.length
         if (query.isBlank()) return 0
-        val hay = s.toString().lowercase()
-        val q = query.lowercase()
         val out = ArrayList<Int>()
-        var i = hay.indexOf(q)
-        while (i >= 0 && out.size < 2000) {
+        var i = s.indexOf(query, startIndex = 0, ignoreCase = true)
+        while (i >= 0 && i + query.length <= s.length && out.size < 2000) {
             out += i
-            s.setSpan(FindSpan(theme.findColor), i, i + q.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            i = hay.indexOf(q, i + q.length)
+            s.setSpan(FindSpan(theme.findColor), i, i + query.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            i = s.indexOf(query, startIndex = i + query.length, ignoreCase = true)
         }
         findMatches = out.toIntArray()
         return out.size
@@ -1115,9 +1123,12 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
         if (index !in findMatches.indices) return
         for (sp in s.getSpans(0, s.length, FindSpan::class.java)) s.removeSpan(sp)
         findMatches.forEachIndexed { i, off ->
-            s.setSpan(FindSpan(if (i == index) theme.findCurrentColor else theme.findColor), off, off + findLen, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (off >= 0 && off + findLen <= s.length) {
+                s.setSpan(FindSpan(if (i == index) theme.findCurrentColor else theme.findColor), off, off + findLen, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
         }
-        revealOffset(findMatches[index])
+        val target = findMatches[index]
+        if (target in 0..s.length) revealOffset(target)
     }
 
     fun clearFind() {

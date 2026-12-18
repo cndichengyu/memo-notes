@@ -22,16 +22,21 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
  * 编辑页状态：加载、自动保存（停止输入 0.6 秒后，编码在后台线程）、离开时清理空白备忘录。
+ * 所有写库操作通过 [saveMutex] 串行并在应用级协程落盘，避免快速返回时丢改动或重复插入。
  */
 class EditorController(route: Route.Editor) : RichEditText.Listener {
     private val app = NotesApp.instance
     private val repo = app.repo
     private val main = MainScope()
+    private val saveMutex = Mutex()
 
+    @Volatile
     var noteId: Long? = route.noteId
         private set
     var folderId: Long = route.folderId
@@ -57,7 +62,8 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
     var linkToOpen by mutableStateOf<String?>(null)
 
     private var modified = System.currentTimeMillis()
-    private var dirty = false
+    private var editGen = 0L
+    private var savedGen = 0L
     private var saveJob: Job? = null
     private var closed = false
 
@@ -102,7 +108,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
 
     override fun onContentChanged() {
         if (!loaded || closed) return
-        dirty = true
+        editGen++
         saveJob?.cancel()
         saveJob = main.launch {
             delay(600)
@@ -133,66 +139,101 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
 
     // ------------------------------------------------ 保存
 
+    private fun launchPersist(doc: NoteDoc, fid: Long, gen: Long, deleteIfBlank: Boolean): Job =
+        app.appScope.launch {
+            saveMutex.withLock {
+                if (deleted) return@withLock
+                val id = noteId
+                if (doc.isBlank) {
+                    if (deleteIfBlank && id != null) {
+                        repo.deleteForever(id)
+                        noteId = null
+                    }
+                    savedGen = maxOf(savedGen, gen)
+                    return@withLock
+                }
+                if (gen <= savedGen && id != null) return@withLock
+                val bytes = DocCodec.encode(doc)
+                val savedId = repo.save(id, fid, doc, bytes, touch = true)
+                noteId = savedId
+                savedGen = maxOf(savedGen, gen)
+                val now = System.currentTimeMillis()
+                withContext(Dispatchers.Main.immediate) {
+                    if (!closed) {
+                        modified = now
+                        updateHeader()
+                    }
+                }
+            }
+        }
+
     suspend fun saveNow() {
         val ed = editor ?: return
-        if (!dirty || deleted) return
-        dirty = false
+        if (deleted || editGen <= savedGen) return
         val doc = ed.snapshot()
-        val id = noteId
-        if (doc.isBlank && id == null) return
-        val bytes = withContext(Dispatchers.Default) { DocCodec.encode(doc) }
-        noteId = repo.save(id, folderId, doc, bytes, touch = true)
-        modified = System.currentTimeMillis()
-        updateHeader()
+        if (doc.isBlank && noteId == null) return
+        launchPersist(doc, folderId, editGen, deleteIfBlank = false).join()
     }
 
-    /** 离开编辑页：同步取快照，在应用级协程里落盘；空白备忘录直接删除 */
+    /** 离开编辑页：同步取快照，在应用级协程里串行落盘；空白备忘录直接删除 */
     fun close() {
         if (closed) return
         closed = true
         saveJob?.cancel()
-        val ed = editor
-        val doc: NoteDoc? = ed?.snapshot()
-        val id = noteId
-        val wasDirty = dirty
+        val doc = editor?.snapshot()
+        val gen = editGen
         val fid = folderId
         val isDeleted = deleted
         main.cancel()
         if (doc == null || isDeleted) return
-        app.appScope.launch {
-            if (doc.isBlank) {
-                if (id != null) repo.deleteForever(id)
-            } else if (wasDirty) {
-                repo.save(id, fid, doc, DocCodec.encode(doc), touch = true)
-            }
-        }
+        launchPersist(doc, fid, gen, deleteIfBlank = true)
     }
 
     /** Activity 进入后台时立即保存 */
     fun flush() {
-        if (closed) return
-        main.launch { saveNow() }
+        if (closed || deleted) return
+        val ed = editor ?: return
+        if (editGen <= savedGen) return
+        saveJob?.cancel()
+        val doc = ed.snapshot()
+        if (doc.isBlank && noteId == null) return
+        launchPersist(doc, folderId, editGen, deleteIfBlank = false)
     }
 
     // ------------------------------------------------ 操作
 
     fun togglePin() {
-        val id = noteId ?: return
-        pinned = !pinned
-        main.launch { repo.setPinned(id, pinned) }
+        if (deleted) return
+        main.launch {
+            if (noteId == null) {
+                val doc = editor?.snapshot() ?: return@launch
+                if (doc.isBlank) return@launch
+                launchPersist(doc, folderId, editGen, deleteIfBlank = false).join()
+            }
+            val id = noteId ?: return@launch
+            val next = !pinned
+            pinned = next
+            repo.setPinned(id, next)
+        }
     }
 
     fun moveTo(fid: Long) {
         folderId = fid
-        val id = noteId ?: return
-        main.launch { repo.move(id, fid) }
+        app.appScope.launch {
+            saveMutex.withLock {
+                val id = noteId ?: return@withLock
+                repo.move(id, fid)
+            }
+        }
     }
 
     fun trash(after: () -> Unit) {
-        val id = noteId
+        saveJob?.cancel()
+        deleted = true
         main.launch {
-            if (id != null) repo.trash(id)
-            deleted = true
+            saveMutex.withLock {
+                noteId?.let { repo.trash(it) }
+            }
             after()
         }
     }

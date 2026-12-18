@@ -314,6 +314,7 @@ fun GroupedRow(
             .fillMaxWidth()
             .background(if (pressed) c.pressed else background)
             .pointerInput(onClick, onLongPress) {
+                if (onClick == null && onLongPress == null) return@pointerInput
                 detectTapGestures(
                     onPress = {
                         pressed = true
@@ -361,10 +362,11 @@ fun SwipeRow(
 ) {
     val density = LocalDensity.current
     val actionW = with(density) { 74.dp.toPx() }
-    var x by remember { mutableFloatStateOf(0f) }
+    var x by remember(key) { mutableFloatStateOf(0f) }
     var rowW by remember { mutableIntStateOf(1) }
     val scope = rememberCoroutineScope()
     var anim by remember { mutableStateOf<Job?>(null) }
+    val canSwipe = enabled && (leading.isNotEmpty() || trailing.isNotEmpty())
     fun animateTo(target: Float, then: (() -> Unit)? = null) {
         anim?.cancel()
         anim = scope.launch {
@@ -372,8 +374,8 @@ fun SwipeRow(
             then?.invoke()
         }
     }
-    LaunchedEffect(openKey.value) {
-        if (openKey.value != key && x != 0f) animateTo(0f)
+    LaunchedEffect(openKey.value, canSwipe) {
+        if ((!canSwipe || openKey.value != key) && x != 0f) animateTo(0f)
     }
     val maxRight = if (leading.isEmpty()) 0f else rowW.toFloat()
     val maxLeft = if (trailing.isEmpty()) 0f else -rowW.toFloat()
@@ -405,7 +407,7 @@ fun SwipeRow(
                         x = (x + d).coerceIn(maxLeft, maxRight)
                     },
                     orientation = Orientation.Horizontal,
-                    enabled = enabled,
+                    enabled = canSwipe,
                     onDragStarted = { openKey.value = key },
                     onDragStopped = { v ->
                         when {
@@ -708,8 +710,8 @@ fun Thumb(name: String, modifier: Modifier = Modifier, reqWidth: Int = 160) {
         (if (reqWidth <= com.memo.notes.data.AttachmentStore.THUMB_DIM) store.thumb(name).takeIf { it.exists() } else null)
             ?: store.file(name)
     }
-    var bmp by remember(name) { mutableStateOf<ImageBitmap?>(ImageCache.peek(file, reqWidth)?.asImageBitmap()) }
-    LaunchedEffect(name) {
+    var bmp by remember(file, reqWidth) { mutableStateOf<ImageBitmap?>(ImageCache.peek(file, reqWidth)?.asImageBitmap()) }
+    LaunchedEffect(file, reqWidth) {
         if (bmp == null) ImageCache.get(file, reqWidth) { b -> if (b != null) bmp = b.asImageBitmap() }?.let { bmp = it.asImageBitmap() }
     }
     Box(modifier.clip(RoundedCornerShape(7.dp)).background(c.fill)) {

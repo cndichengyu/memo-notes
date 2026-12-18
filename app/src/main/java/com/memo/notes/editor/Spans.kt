@@ -310,17 +310,19 @@ class TableAttachmentSpan(
     private val cellPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var cachedWidth = -1
+    private var cachedDark: Boolean? = null
     private var layouts: List<List<StaticLayout>> = emptyList()
     private var rowHeights = IntArray(0)
     private val pad get() = host.theme.dp(8f)
 
     private val rows get() = cells.size
-    private val cols get() = cells.firstOrNull()?.size ?: 0
+    private val cols get() = cells.maxOfOrNull { it.size } ?: 0
 
     private fun ensureLayout(width: Int) {
-        if (width == cachedWidth) return
-        cachedWidth = width
         val t = host.theme
+        if (width == cachedWidth && t.dark == cachedDark) return
+        cachedWidth = width
+        cachedDark = t.dark
         cellPaint.textSize = t.bodySize * 0.94f
         cellPaint.color = t.textColor
         cellPaint.typeface = t.regular
@@ -328,7 +330,8 @@ class TableAttachmentSpan(
         val inner = (colW - 2 * pad).roundToInt().coerceAtLeast(1)
         rowHeights = IntArray(rows)
         layouts = cells.mapIndexed { r, row ->
-            row.map { s ->
+            (0 until cols).map { c ->
+                val s = row.getOrElse(c) { "" }
                 cellPaint.isFakeBoldText = r == 0
                 StaticLayout.Builder.obtain(s, 0, s.length, TextPaint(cellPaint), inner)
                     .setIncludePad(false)
@@ -376,8 +379,9 @@ class TableAttachmentSpan(
         linePaint.color = t.tableBorder
         var yy = top0
         for (r in 0 until rows) {
+            val rowLayouts = layouts.getOrNull(r) ?: continue
             for (c in 0 until cols) {
-                val l = layouts[r][c]
+                val l = rowLayouts.getOrNull(c) ?: continue
                 canvas.save()
                 canvas.translate(x + c * colW + pad, yy + pad)
                 l.draw(canvas)

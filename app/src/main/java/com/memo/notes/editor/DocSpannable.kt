@@ -88,12 +88,20 @@ object DocSpannable {
 
         val atts = ArrayList<Attachment>()
         for (sp in s.getSpans(from, endAll, ImageAttachmentSpan::class.java)) {
-            val off = s.getSpanStart(sp) - from
-            if (off in text.indices) atts += ImageAttachment(off, sp.file, sp.imgWidth, sp.imgHeight)
+            val st = s.getSpanStart(sp)
+            val en = s.getSpanEnd(sp)
+            val off = st - from
+            if (en > st && off in text.indices && text[off] == NoteDoc.OBJ) {
+                atts += ImageAttachment(off, sp.file, sp.imgWidth, sp.imgHeight)
+            }
         }
         for (sp in s.getSpans(from, endAll, TableAttachmentSpan::class.java)) {
-            val off = s.getSpanStart(sp) - from
-            if (off in text.indices) atts += TableAttachment(off, sp.cells)
+            val st = s.getSpanStart(sp)
+            val en = s.getSpanEnd(sp)
+            val off = st - from
+            if (en > st && off in text.indices && text[off] == NoteDoc.OBJ) {
+                atts += TableAttachment(off, sp.cells)
+            }
         }
         atts.sortBy { it.offset }
         return NoteDoc(text, paras.toList(), merged, atts)

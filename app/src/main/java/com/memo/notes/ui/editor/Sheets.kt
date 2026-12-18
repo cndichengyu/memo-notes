@@ -216,14 +216,17 @@ fun SketchScreen(onDismiss: () -> Unit, onDone: (Bitmap) -> Unit) {
     var current by remember { mutableStateOf<Stroke2?>(null) }
     var tick by remember { mutableIntStateOf(0) }
     var size by remember { mutableStateOf(IntSize.Zero) }
-    var color by remember { mutableStateOf(Color.Black) }
+    val ink = if (c.dark) Color.White else Color.Black
+    val colors = listOf(ink) + paletteColors(c.dark)
+    var color by remember { mutableStateOf(ink) }
     var eraser by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val penW = with(density) { 3.dp.toPx() }
     val eraseW = with(density) { 26.dp.toPx() }
-    val ink = if (c.dark) Color.White else Color.Black
-    val colors = listOf(ink) + paletteColors(c.dark)
-    if (color == Color.Black && c.dark) color = ink
+    LaunchedEffect(c.dark) {
+        if (c.dark && color == Color.Black) color = Color.White
+        else if (!c.dark && color == Color.White) color = Color.Black
+    }
     val paper = c.editorBg
 
     fun render(): Bitmap? {

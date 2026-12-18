@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.memo.notes.data.FolderRef
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
@@ -63,53 +64,75 @@ val LocalIsTop = compositionLocalOf { true }
 private val iosEase = CubicBezierEasing(0.2f, 0.9f, 0.25f, 1f)
 
 /**
+ * 栈内条目：每个页面持有独立的水平位移进度，避免全局 progress 在出栈/入栈瞬间重置，
+ * 导致绘制阶段先于下一帧重组读到归零进度而闪回一帧旧页面。
+ */
+internal class NavEntry(
+    val route: Route,
+    initialOffset: Float = 0f,
+) {
+    /** 0f = 正常停留在屏幕内；1f = 完全移出屏幕右侧 */
+    val offset = Animatable(initialOffset)
+}
+
+/**
  * 轻量导航栈：iOS 式推入/弹出动画，支持 Android 预测性返回手势跟手拖动。
  * 栈顶和下一层都保持组合，返回手势开始时下层页面可立即显示。
  */
 class Navigator {
-    val stack = mutableStateListOf<Route>(Route.Folders)
-    internal val progress = Animatable(0f)
+    internal val entries = mutableStateListOf(NavEntry(Route.Folders))
     internal var busy by mutableStateOf(false)
     internal lateinit var scope: CoroutineScope
     internal var onRemoved: (Route) -> Unit = {}
 
-    val top: Route get() = stack.last()
+    val top: Route get() = entries.last().route
 
     fun push(r: Route) {
         if (busy) return
+        val entry = NavEntry(r, initialOffset = 1f)
+        busy = true
+        entries.add(entry)
         scope.launch {
-            busy = true
-            progress.snapTo(1f)
-            stack.add(r)
-            progress.animateTo(0f, tween(420, easing = iosEase))
-            busy = false
+            try {
+                entry.offset.animateTo(0f, tween(420, easing = iosEase))
+            } finally {
+                busy = false
+            }
         }
     }
 
     fun pop() {
-        if (busy || stack.size <= 1) return
+        if (busy || entries.size <= 1) return
+        val entry = entries.last()
+        busy = true
         scope.launch {
-            busy = true
-            progress.animateTo(1f, tween(300, easing = iosEase))
-            finishPop()
+            try {
+                entry.offset.animateTo(1f, tween(300, easing = iosEase))
+                finishPop(entry)
+            } finally {
+                busy = false
+            }
         }
     }
 
     /** 替换栈顶（比如在编辑页里点“新建备忘录”） */
     fun replaceTop(r: Route) {
-        if (stack.size <= 1) {
+        if (busy) return
+        if (entries.size <= 1) {
             push(r); return
         }
-        val old = stack.removeAt(stack.lastIndex)
-        onRemoved(old)
-        stack.add(r)
+        val old = entries.removeAt(entries.lastIndex)
+        onRemoved(old.route)
+        entries.add(NavEntry(r, initialOffset = 0f))
     }
 
-    internal suspend fun finishPop() {
-        val r = stack.removeAt(stack.lastIndex)
-        progress.snapTo(0f)
+    internal fun finishPop(entry: NavEntry) {
+        if (entries.size > 1 && entries.last() === entry) {
+            // 不重置 entry.offset：下一帧重组真正移除该页前，它仍保持在屏幕外（offset = 1f）
+            entries.removeAt(entries.lastIndex)
+            onRemoved(entry.route)
+        }
         busy = false
-        onRemoved(r)
     }
 }
 
@@ -119,15 +142,33 @@ fun NavHost(nav: Navigator, content: @Composable (Route) -> Unit) {
     nav.scope = rememberCoroutineScope()
     nav.onRemoved = { holder.removeState(it.key) }
 
-    PredictiveBackHandler(enabled = nav.stack.size > 1 && !nav.busy) { events ->
+    PredictiveBackHandler(enabled = nav.entries.size > 1) { events ->
+        if (nav.busy) {
+            events.collect {}
+            return@PredictiveBackHandler
+        }
+        val entry = nav.entries.lastOrNull() ?: run {
+            events.collect {}
+            return@PredictiveBackHandler
+        }
         nav.busy = true
         try {
-            events.collect { e -> nav.progress.snapTo(e.progress * 0.9f) }
-            nav.progress.animateTo(1f, tween(220, easing = iosEase))
-            nav.finishPop()
+            events.collect { e -> entry.offset.snapTo(e.progress * 0.9f) }
+            entry.offset.animateTo(1f, tween(220, easing = iosEase))
+            nav.finishPop(entry)
         } catch (e: CancellationException) {
-            nav.progress.animateTo(0f, tween(220, easing = iosEase))
-            nav.busy = false
+            // 取消返回手势时当前协程已被取消，需在 nav.scope 上把页面弹回原位并解除 busy
+            if (nav.entries.lastOrNull() === entry && nav.scope.isActive) {
+                nav.scope.launch {
+                    try {
+                        entry.offset.animateTo(0f, tween(220, easing = iosEase))
+                    } finally {
+                        nav.busy = false
+                    }
+                }
+            } else {
+                nav.busy = false
+            }
             throw e
         }
     }
@@ -135,17 +176,19 @@ fun NavHost(nav: Navigator, content: @Composable (Route) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat()
         // 注意：动画进度只在 graphicsLayer（绘制阶段）读取，过渡期间页面不会每帧重组
-        val visible = nav.stack.takeLast(2)
-        for (r in visible) {
-            key(r.key) {
-                val isTop = r == nav.stack.last()
+        val visible = nav.entries.takeLast(2)
+        val topEntry = visible.last()
+        for (entry in visible) {
+            key(entry.route.key) {
+                val isTop = entry === topEntry
                 Box(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val pv = nav.progress.value
+                            val pv = topEntry.offset.value
                             if (isTop) {
                                 translationX = w * pv
+                                alpha = if (pv >= 1f) 0f else 1f
                             } else {
                                 translationX = -0.28f * w * (1f - pv)
                                 alpha = if (pv <= 0f) 0f else 1f
@@ -153,13 +196,13 @@ fun NavHost(nav: Navigator, content: @Composable (Route) -> Unit) {
                         }
                 ) {
                     CompositionLocalProvider(LocalIsTop provides isTop) {
-                        holder.SaveableStateProvider(r.key) { content(r) }
+                        holder.SaveableStateProvider(entry.route.key) { content(entry.route) }
                     }
                     if (!isTop) {
                         Box(
                             Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { alpha = 1f - nav.progress.value }
+                                .graphicsLayer { alpha = (1f - topEntry.offset.value).coerceIn(0f, 1f) }
                                 .background(Color.Black.copy(alpha = 0.12f))
                         )
                     }
@@ -169,9 +212,9 @@ fun NavHost(nav: Navigator, content: @Composable (Route) -> Unit) {
                     Box(
                         Modifier
                             .graphicsLayer {
-                                val pv = nav.progress.value
+                                val pv = topEntry.offset.value
                                 translationX = w * pv - 16.dp.toPx()
-                                alpha = if (pv > 0f) 1f else 0f
+                                alpha = if (pv > 0f && pv < 1f) ((1f - pv) * 5f).coerceIn(0f, 1f) else 0f
                             }
                             .width(16.dp)
                             .fillMaxHeight()

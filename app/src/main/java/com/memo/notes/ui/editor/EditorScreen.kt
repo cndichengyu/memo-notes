@@ -93,6 +93,7 @@ import com.memo.notes.ui.components.IosMenu
 import com.memo.notes.ui.components.MenuItem
 import com.memo.notes.ui.components.T
 import com.memo.notes.ui.components.TintCircle
+import com.memo.notes.ui.components.pressScale
 import com.memo.notes.ui.notes.MoveSheet
 import com.memo.notes.ui.theme.LocalIos
 import kotlinx.coroutines.delay
@@ -239,7 +240,7 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                                             type = "text/plain"
                                             putExtra(Intent.EXTRA_TEXT, controller.shareText())
                                         }
-                                        context.startActivity(Intent.createChooser(send, "共享备忘录"))
+                                        runCatching { context.startActivity(Intent.createChooser(send, "共享备忘录")) }
                                     }
                                     CapsuleButton(Ic.Ellipsis) { moreMenu = true }
                                 }
@@ -526,13 +527,15 @@ private fun FindBar(controller: EditorController, modifier: Modifier, onDone: ()
         CapsuleButton(Ic.ChevronDown, enabled = count > 0) {
             idx = (idx + 1) % count; controller.editor?.focusFindMatch(idx)
         }
-        Box(Modifier.padding(end = 4.dp)) {
-            T("完成", size = 17.sp, weight = FontWeight.SemiBold, color = c.tint, modifier = Modifier.padding(8.dp).then(
-                Modifier.background(Color.Transparent)
-            ).let { m -> m })
+        Box(
+            Modifier
+                .padding(end = 6.dp)
+                .pressScale(onClick = onDone)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            T("完成", size = 17.sp, weight = FontWeight.SemiBold, color = c.tint)
         }
-        Box(Modifier.width(1.dp))
-        CapsuleButton(Ic.Xmark, onClick = onDone)
     }
 }
 

@@ -12,7 +12,8 @@ object Dates {
         timeInMillis
     }
 
-    private fun daysBetween(ts: Long, now: Long): Int = ((dayStart(now) - dayStart(ts)) / 86_400_000L).toInt()
+    private fun daysBetween(ts: Long, now: Long): Int =
+        kotlin.math.round((dayStart(now) - dayStart(ts)) / 86_400_000.0).toInt()
 
     private fun two(n: Int) = if (n < 10) "0$n" else "$n"
 

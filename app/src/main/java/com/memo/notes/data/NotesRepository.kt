@@ -44,6 +44,12 @@ class NotesRepository(context: Context) {
     suspend fun search(ref: FolderRef, query: String, sort: SortOrder): List<NoteSummary> =
         withContext(Dispatchers.IO) { queryNotes(ref, sort, query) }
 
+    fun searchFlow(ref: FolderRef, query: String, sort: SortOrder): Flow<List<NoteSummary>> = version
+        .map { queryNotes(ref, sort, query) }
+        .flowOn(Dispatchers.IO)
+        .conflate()
+        .distinctUntilChanged()
+
     private fun queryFolders(): FoldersState {
         val counts = HashMap<Long, Int>()
         db.rawQuery("SELECT folder_id, COUNT(*) FROM notes WHERE deleted IS NULL GROUP BY folder_id", null).use {
