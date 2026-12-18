@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>备忘录 Memo Notes — 一款 iOS 风格的安卓原生富文本备忘录</title>
-  <meta name="description" content="备忘录（Memo Notes）是一款 iOS 风格的安卓原生富文本备忘录。支持富文本排版、勾选清单、可编辑表格、手绘涂鸦与 3D 表情，采用 Kotlin + Jetpack Compose + 本地 SQLite 开发，无联网权限，完全开源。" />
+  <meta name="description" content="备忘录（Memo Notes）是一款 iOS 风格的安卓原生富文本备忘录。支持富文本排版、勾选清单、可编辑表格、手绘涂鸦与 3D 表情，无联网权限，纯本地离线，免费开源。" />
   <meta name="theme-color" content="#FBFBFD" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
   <meta property="og:title" content="备忘录 Memo Notes — 安卓原生富文本备忘录" />
@@ -47,8 +47,8 @@
         <a href="#features">核心特性</a>
         <a href="#gallery">界面图集</a>
         <a href="#darkmode">深色模式</a>
-        <a href="#tech">技术实现</a>
         <a href="#download">下载</a>
+        <a href="#faq">常见问题</a>
       </nav>
 
       <div class="nav-actions">
@@ -81,7 +81,7 @@
         <div class="hero-copy reveal">
           <div class="hero-eyebrow">
             <span class="dot"></span>
-            <span>Kotlin 原生开发 · 纯本地离线 · GPL-3.0 开源</span>
+            <span>安卓原生体验 · 纯本地离线 · 免费开源</span>
           </div>
           <h1 class="hero-title">
             把熟悉的好手感，<br />
@@ -113,7 +113,7 @@
             <li><strong>Android 8.0+</strong><span>系统要求</span></li>
             <li><strong id="hero-size">30.2 MB</strong><span>含字体与 3D 表情</span></li>
             <li><strong>0 联网权限</strong><span>无统计 · 无广告</span></li>
-            <li><strong>GPL-3.0</strong><span>源码公开可自编译</span></li>
+            <li><strong>免费开源</strong><span>无订阅 · 永久免费</span></li>
           </ul>
         </div>
 
@@ -211,7 +211,7 @@
             <div class="bento-top">
               <span class="bento-tag">富文本编辑</span>
               <h3>全套格式与行首快捷语法</h3>
-              <p>支持标题 / 小标题 / 副标题 / 正文 / 等宽 5 档段落样式，以及粗体、斜体、下划线、删除线、块引用和 8 级缩进。行首输入 <code>- </code>、<code>* </code>、<code>1. </code> 或 <code>[] </code> 即自动转换列表，支持快照级撤销重做与页内查找。</p>
+              <p>支持标题、小标题、副标题、正文与等宽 5 档段落样式，以及粗体、斜体、下划线、删除线、块引用和多级缩进。行首输入 <code>- </code>、<code>* </code>、<code>1. </code> 或 <code>[] </code> 即可自动转为列表，支持随时撤销重做与备忘录内查找。</p>
             </div>
             <div class="highlight-demo" aria-label="五种文字高亮配色示例">
               <span class="hl-chip hl-purple">紫色高亮</span>
@@ -231,7 +231,7 @@
               </svg>
             </div>
             <h3>零联网权限，真正私密</h3>
-            <p><code>AndroidManifest.xml</code> 不声明任何网络权限。没有账号体系、没有埋点上报、没有后台同步，所有文字与图片仅保存在本机 SQLite 数据库与应用私有目录。</p>
+            <p>从根源上不申请任何联网权限。没有账号登录、没有广告推送、没有数据上报，你的所有文字、图片与手绘都只安安静静地保存在这台手机里。</p>
           </article>
 
           <!-- 卡片 3：字体与 3D 表情 -->
@@ -244,8 +244,8 @@
                 <line x1="15" y1="9" x2="15.01" y2="9"></line>
               </svg>
             </div>
-            <h3>HarmonyOS Sans + Inter + 3D 表情</h3>
-            <p>规避版权风险的同时追求接近 iOS 的阅读观感：中文采用 <strong>HarmonyOS Sans SC</strong>，英文数字采用 <strong>Inter</strong>，内置基于 <strong>Fluent Emoji 3D</strong> 构建的彩色位图字体（<code>mmap</code> 内存映射直读），多人组合与国旗无感回退系统表情。</p>
+            <h3>精致字体与 3D 立体表情</h3>
+            <p>追求细腻舒适的阅读观感：中文采用 <strong>HarmonyOS Sans</strong>，英文与数字采用 <strong>Inter</strong>，并内置 <strong>Fluent 3D</strong> 立体表情，在列表、搜索与编辑页全局统一呈现，安装即用。</p>
           </article>
 
           <!-- 卡片 4：原生性能 -->
@@ -255,8 +255,8 @@
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
               </svg>
             </div>
-            <h3>原生内核，长文依旧跟手</h3>
-            <p>界面使用轻量的 Jetpack Compose Foundation（零 Material3 依赖），编辑区基于 Android 原生 <code>EditText</code> + 自定义 <code>Span</code> 实现，只局部刷新变更段落；文档以紧凑二进制 <code>DocCodec</code> 存取，配合 SQLite WAL 模式秒开秒存。</p>
+            <h3>轻快原生，长文依旧跟手</h3>
+            <p>告别套壳网页与卡顿延迟，完全面向安卓原生打造。无论是打开即写的灵光一闪，还是数千字图文表格长文，打字、滚动与自动保存都同样流畅跟手。</p>
           </article>
 
           <!-- 卡片 5：清爽组织与手势 -->
@@ -264,8 +264,8 @@
             <div class="bento-split">
               <div class="bento-top">
                 <span class="bento-tag">组织与效率</span>
-                <h3>Liquid Glass 悬浮交互与完整管理链路</h3>
-                <p>自定义文件夹、置顶备忘录、列表与画廊双视图切换、按编辑日期 / 创建日期 / 标题排序、左滑快捷置顶移动删除、批量多选、30 天自动清理的「最近删除」与闲置附件自动回收，以及跟手顺滑的 Android 预测性返回手势。</p>
+                <h3>轻盈悬浮交互与完整管理体验</h3>
+                <p>自定义文件夹、置顶备忘录、列表与画廊双视图切换、按日期或标题排序、左滑快捷置顶移动删除、批量多选、保留 30 天的「最近删除」回收站，以及顺滑跟手的侧滑返回手势。</p>
               </div>
               <div class="mini-pair">
                 <img src="images/swipe.png" alt="左滑快捷操作" loading="lazy" />
@@ -378,60 +378,6 @@
       </div>
     </section>
 
-    <!-- 技术架构与开源构建 -->
-    <section class="section" id="tech">
-      <div class="container">
-        <div class="section-head reveal">
-          <p class="kicker">ARCHITECTURE</p>
-          <h2>轻巧透明的原生技术栈</h2>
-          <p class="section-sub">无第三方富文本黑盒、无 ORM 注解生成、无闭源 SDK，从 UI 到字体构建脚本全部开源可审查。</p>
-        </div>
-
-        <div class="tech-grid reveal">
-          <div class="tech-pills">
-            <div class="tech-item">
-              <span class="tech-k">开发语言与 UI</span>
-              <strong>Kotlin 2.5.0 · Jetpack Compose Foundation</strong>
-              <p>不引入 Material3，全套 Liquid Glass 悬浮栏、弹窗与矢量图标按原味比例手写。</p>
-            </div>
-            <div class="tech-item">
-              <span class="tech-k">富文本引擎</span>
-              <strong>原生 EditText + 自定义 Span</strong>
-              <p>单段落单 <code>ParaSpan</code>，普通打字零全文扫描，附件与表格使用自定义 <code>ReplacementSpan</code>。</p>
-            </div>
-            <div class="tech-item">
-              <span class="tech-k">数据存储</span>
-              <strong>原生 SQLite（WAL）+ DocCodec</strong>
-              <p>轻量二进制序列化配合协程 Flow 响应式查询，写入经串行锁保护，杜绝丢数据与重复建条。</p>
-            </div>
-            <div class="tech-item">
-              <span class="tech-k">表情与字体链</span>
-              <strong>CustomFallbackBuilder + mmap</strong>
-              <p>字体文件在 APK 中未压缩直映内存，<code>tools/emoji/</code> 附带完整 CBDT 字体生成与 HarfBuzz 校验脚本。</p>
-            </div>
-          </div>
-
-          <div class="code-card">
-            <div class="code-head">
-              <div class="code-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-              <span class="code-title">从源码自行编译</span>
-              <button class="copy-btn" type="button" data-copy-target="build-cmd">复制命令</button>
-            </div>
-            <pre><code id="build-cmd">git clone https://github.com/cndichengyu/memo-notes.git
-cd memo-notes
-
-# 可选：按本机 SDK 路径配置环境变量
-cp tools/env.example.sh tools/env.sh
-source tools/env.sh
-
-# 编译正式版 APK（产物位于 app/build/outputs/apk/release/）
-./gradlew assembleRelease</code></pre>
-            <p class="code-foot">环境要求：JDK 21 · Android SDK（compileSdk 37 / targetSdk 36 / minSdk 26）· 内置 Gradle 9.9.2 Wrapper</p>
-          </div>
-        </div>
-      </div>
-    </section>
-
     <!-- 下载区与常见问题 -->
     <section class="section download-section" id="download">
       <div class="container">
@@ -443,7 +389,7 @@ source tools/env.sh
                 <h2>立即下载 备忘录</h2>
                 <span class="dl-badge" id="dl-version">v1.0.1</span>
               </div>
-              <p class="dl-meta" id="dl-meta">Android 8.0+ · 约 30.2 MB · 完全免费 · GPL-3.0 开源</p>
+              <p class="dl-meta" id="dl-meta">Android 8.0+ · 约 30.2 MB · 完全免费 · 开源无广告</p>
             </div>
           </div>
           <div class="dl-actions">
@@ -461,24 +407,24 @@ source tools/env.sh
           </div>
         </div>
 
-        <div class="faq-wrap reveal">
+        <div class="faq-wrap reveal" id="faq">
           <h3 class="faq-heading">常见问题</h3>
           <div class="faq-list">
             <details class="faq-item" open>
               <summary>为什么安装包大小在 30 MB 左右？</summary>
-              <p>应用本身代码十分精简，主要体积来自随包附带的字体与 3D 表情资源：HarmonyOS Sans SC 常规与半粗两个中文字体约 16.9 MB、Fluent Emoji 3D 彩色位图字体约 10.1 MB、Inter 英文可变字体约 1.8 MB。它们以未压缩方式存放在 APK 中，启动时通过系统 <code>mmap</code> 直接映射，不额外占用堆内存。</p>
+              <p>应用本身十分精简，主要体积来自随包内置的精美中英文字体（HarmonyOS Sans 与 Inter）以及一整套 3D 立体表情资源。内置资源可做到即装即用、无需联网下载，同时经过加载优化，不会拖慢启动速度或额外占用多余内存。</p>
             </details>
             <details class="faq-item">
               <summary>支持哪些安卓版本？老机型可以使用吗？</summary>
-              <p>最低支持 <strong>Android 8.0（API 26）</strong>。自定义字体回退链与内置 3D 表情依赖 Android 10（API 29）的 <code>CustomFallbackBuilder</code>；Android 8 / 9 设备同样可以正常使用全部编辑与管理功能，文字与表情自动回退至系统默认。</p>
+              <p>最低支持 <strong>Android 8.0</strong> 及以上系统。内置字体与 3D 表情效果需要 <strong>Android 10</strong> 及以上系统支持；Android 8 / 9 机型同样可以正常使用全部编辑与管理功能，文字与表情会自动采用系统默认样式。</p>
             </details>
             <details class="faq-item">
               <summary>应用会联网或上传我的备忘录吗？</summary>
-              <p>不会。应用清单中未声明 <code>INTERNET</code> 权限，从系统层面无法发起任何网络请求。所有文字、图片、表格与涂鸦均保存在你设备的本地存储中。</p>
+              <p>不会。应用完全不申请联网权限，从系统层面无法连接网络，也没有任何账号登录、云端上传或统计追踪，你的所有记录都只保留在自己的手机里。</p>
             </details>
             <details class="faq-item">
               <summary>为什么内置的是 HarmonyOS Sans、Inter 和 Fluent Emoji？</summary>
-              <p>苹果的苹方字体与 Apple Color Emoji 受版权保护，仅授权在苹果设备上使用。为了在开源项目中兼顾合规与接近的视觉体验，我们选用了允许随应用免费分发的华为 HarmonyOS Sans SC、SIL OFL 1.1 协议的 Inter 字体，以及 MIT 协议的 Microsoft Fluent Emoji 3D。</p>
+              <p>苹果的苹方字体与 Apple Color Emoji 受版权保护，仅授权在苹果设备上使用。为了在开源项目中兼顾合规与接近的视觉体验，我们选用了允许随应用免费分发的华为 HarmonyOS Sans、开源的 Inter 字体，以及开源的 Microsoft Fluent 3D 表情。</p>
             </details>
           </div>
         </div>

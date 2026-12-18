@@ -133,34 +133,7 @@
     else if (e.key === 'ArrowRight') showLightbox(currentIdx + 1);
   });
 
-  // 6. 一键复制（命令 / SHA-256）
-  document.querySelectorAll('[data-copy-target]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var target = document.getElementById(btn.getAttribute('data-copy-target'));
-      if (!target) return;
-      var text = target.textContent.trim();
-      var orig = btn.textContent;
-      var done = function () {
-        btn.textContent = '已复制';
-        setTimeout(function () { btn.textContent = orig; }, 1600);
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done).catch(done);
-      } else {
-        var ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        try { document.execCommand('copy'); } catch (e) {}
-        document.body.removeChild(ta);
-        done();
-      }
-    });
-  });
-
-  // 7. 滚动显现动画
+  // 6. 滚动显现动画
   var reveals = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
   if ('IntersectionObserver' in window) {
     var io = new IntersectionObserver(function (entries) {
@@ -176,7 +149,7 @@
     reveals.forEach(function (el) { el.classList.add('is-visible'); });
   }
 
-  // 8. 自动同步最新 GitHub Release 信息（静态版本作为即时兜底）
+  // 7. 自动同步最新 GitHub Release 信息（静态版本作为即时兜底）
   fetch('https://api.github.com/repos/cndichengyu/memo-notes/releases/latest', {
     headers: { Accept: 'application/vnd.github+json' }
   })
@@ -205,7 +178,7 @@
         if (apk.size) {
           var mb = (apk.size / 1e6).toFixed(1) + ' MB';
           if (heroSize) heroSize.textContent = mb;
-          if (dlMeta) dlMeta.textContent = 'Android 8.0+ · 约 ' + mb + ' · 完全免费 · GPL-3.0 开源';
+          if (dlMeta) dlMeta.textContent = 'Android 8.0+ · 约 ' + mb + ' · 完全免费 · 开源无广告';
         }
       }
     })

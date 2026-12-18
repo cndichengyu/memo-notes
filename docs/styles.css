@@ -862,137 +862,10 @@ html[data-theme="dark"] .hl-blue   { color: #0A84FF; background: rgba(10, 132, 2
   width: 100%;
 }
 
-/* ============================================================ 技术架构 */
-
-.tech-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  gap: 24px;
-  align-items: stretch;
-}
-
-.tech-pills {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-}
-
-.tech-item {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  padding: 20px;
-  box-shadow: var(--shadow-sm);
-}
-
-.tech-k {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--gold);
-  margin-bottom: 6px;
-}
-
-.tech-item strong {
-  display: block;
-  font-size: 15.5px;
-  margin-bottom: 8px;
-  color: var(--text);
-}
-
-.tech-item p {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.6;
-  color: var(--text-muted);
-}
-
-.code-card {
-  background: var(--code-bg);
-  color: var(--code-fg);
-  border-radius: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: var(--shadow-md);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.code-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 18px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.code-dots {
-  display: flex;
-  gap: 7px;
-}
-
-.code-dots span {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.18);
-}
-
-.code-dots span:nth-child(1) { background: #FF5F56; }
-.code-dots span:nth-child(2) { background: #FFBD2E; }
-.code-dots span:nth-child(3) { background: #27C93F; }
-
-.code-title {
-  font-size: 13px;
-  color: #9A9CA6;
-  font-weight: 500;
-}
-
-.copy-btn {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.07);
-  color: #E6E8EE;
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 5px 12px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: background-color 0.18s ease;
-}
-
-.copy-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-}
-
-.code-card pre {
-  margin: 0;
-  padding: 20px;
-  overflow-x: auto;
-  flex: 1;
-  font-size: 13.5px;
-  line-height: 1.72;
-}
-
-.code-card pre code {
-  background: none;
-  color: inherit;
-  padding: 0;
-  font-size: inherit;
-}
-
-.code-foot {
-  margin: 0;
-  padding: 12px 20px 16px;
-  font-size: 12.5px;
-  color: #8E909B;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-}
-
 /* ============================================================ 下载与 FAQ */
 
 .download-section {
-  background: var(--bg-grouped);
+  background: var(--bg);
 }
 
 .download-card {
@@ -1260,7 +1133,6 @@ html[data-theme="dark"] .hl-blue   { color: #0A84FF; background: rgba(10, 132, 2
   .bento-wide { grid-column: auto; }
   .bento-split { grid-template-columns: 1fr; }
   .shot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-  .tech-grid { grid-template-columns: 1fr; }
   .download-card { flex-direction: column; align-items: stretch; padding: 26px; }
   .dl-left { flex-direction: column; align-items: flex-start; }
 }
@@ -1273,7 +1145,6 @@ html[data-theme="dark"] .hl-blue   { color: #0A84FF; background: rgba(10, 132, 2
   .device-frame img { border-radius: 21px; }
   .device-left  { transform: translateX(-92px) translateY(18px) scale(0.86) rotate(-3deg); }
   .device-right { transform: translateX(92px) translateY(18px) scale(0.86) rotate(3deg); }
-  .tech-pills { grid-template-columns: 1fr; }
   .preview-phone { width: 230px; }
   .section { padding: 64px 0; }
 }
