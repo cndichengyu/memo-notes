@@ -14,6 +14,7 @@ import com.memo.notes.doc.NoteDoc
 import com.memo.notes.editor.EditorTheme
 import com.memo.notes.editor.FormatState
 import com.memo.notes.editor.RichEditText
+import com.memo.notes.security.PrivacyLock
 import com.memo.notes.ui.Dates
 import com.memo.notes.ui.Route
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
     var canRedo by mutableStateOf(false)
     var loaded by mutableStateOf(route.noteId == null)
     var pinned by mutableStateOf(false)
+    var locked by mutableStateOf(route.initialLocked)
     var deleted by mutableStateOf(false)
     var focused by mutableStateOf(false)
     var scrolled by mutableStateOf(false)
@@ -61,6 +63,9 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
     var tableEdit by mutableStateOf<Pair<Int, List<List<String>>>?>(null)
     var linkToOpen by mutableStateOf<String?>(null)
 
+    /** 编辑器里是否已载入当前笔记正文（未解锁的隐私笔记为 false，防止关闭时误把空内容写回数据库） */
+    private var docBound = route.noteId == null
+    private var pendingInsertPos: Int? = null
     private var modified = System.currentTimeMillis()
     private var editGen = 0L
     private var savedGen = 0L
@@ -84,20 +89,57 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
     private suspend fun load() {
         val id = noteId ?: return
         val rec = repo.load(id) ?: return
-        val doc = withContext(Dispatchers.Default) { DocCodec.decode(rec.body) }
-        editor?.setDoc(doc)
         pinned = rec.pinned
+        locked = rec.locked
         deleted = rec.deleted != null
         folderId = rec.folderId
         modified = rec.modified
-        editor?.readOnly = deleted
         updateHeader()
+        if (rec.locked && !PrivacyLock.unlocked) {
+            docBound = false
+            editor?.readOnly = true
+            editor?.setDoc(NoteDoc.empty())
+        } else {
+            val doc = withContext(Dispatchers.Default) { DocCodec.decode(rec.body) }
+            editor?.setDoc(doc)
+            editor?.readOnly = deleted
+            docBound = true
+        }
         loaded = true
+    }
+
+    /** 隐私笔记完成解锁后，按需从数据库载入正文（与落盘队列串行，避免读到旧数据） */
+    fun ensureLoadedIfUnlocked() {
+        if (closed || docBound || !PrivacyLock.unlocked) return
+        val id = noteId ?: return
+        main.launch {
+            if (closed || docBound || !PrivacyLock.unlocked) return@launch
+            val rec = saveMutex.withLock { repo.load(id) } ?: return@launch
+            val doc = withContext(Dispatchers.Default) { DocCodec.decode(rec.body) }
+            if (closed || !PrivacyLock.unlocked) return@launch
+            editor?.setDoc(doc)
+            editor?.readOnly = deleted
+            docBound = true
+        }
+    }
+
+    /** 隐私笔记重新上锁时：先落盘未保存改动，再清空编辑器缓冲区，确保内存中不残留可见正文 */
+    fun clearEditorForLock(context: Context) {
+        if (!locked) return
+        flush()
+        endEditing(context)
+        if (docBound && noteId != null) {
+            docBound = false
+            editor?.readOnly = true
+            editor?.setDoc(NoteDoc.empty())
+            editGen = savedGen
+        }
     }
 
     fun applyTheme(theme: EditorTheme) {
         editor?.applyTheme(theme)
         header?.setTextColor(theme.secondaryColor)
+        header?.typeface = theme.regular
     }
 
     private fun updateHeader() {
@@ -107,7 +149,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
     // ------------------------------------------------ RichEditText.Listener
 
     override fun onContentChanged() {
-        if (!loaded || closed) return
+        if (!loaded || !docBound || closed) return
         editGen++
         saveJob?.cancel()
         saveJob = main.launch {
@@ -139,7 +181,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
 
     // ------------------------------------------------ 保存
 
-    private fun launchPersist(doc: NoteDoc, fid: Long, gen: Long, deleteIfBlank: Boolean): Job =
+    private fun launchPersist(doc: NoteDoc, fid: Long, isLocked: Boolean, gen: Long, deleteIfBlank: Boolean): Job =
         app.appScope.launch {
             saveMutex.withLock {
                 if (deleted) return@withLock
@@ -154,7 +196,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
                 }
                 if (gen <= savedGen && id != null) return@withLock
                 val bytes = DocCodec.encode(doc)
-                val savedId = repo.save(id, fid, doc, bytes, touch = true)
+                val savedId = repo.save(id, fid, doc, bytes, touch = true, locked = isLocked)
                 noteId = savedId
                 savedGen = maxOf(savedGen, gen)
                 val now = System.currentTimeMillis()
@@ -169,10 +211,10 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
 
     suspend fun saveNow() {
         val ed = editor ?: return
-        if (deleted || editGen <= savedGen) return
+        if (!docBound || deleted || editGen <= savedGen) return
         val doc = ed.snapshot()
         if (doc.isBlank && noteId == null) return
-        launchPersist(doc, folderId, editGen, deleteIfBlank = false).join()
+        launchPersist(doc, folderId, locked, editGen, deleteIfBlank = false).join()
     }
 
     /** 离开编辑页：同步取快照，在应用级协程里串行落盘；空白备忘录直接删除 */
@@ -180,40 +222,59 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
         if (closed) return
         closed = true
         saveJob?.cancel()
-        val doc = editor?.snapshot()
+        val bound = docBound
+        val doc = if (bound) editor?.snapshot() else null
         val gen = editGen
         val fid = folderId
+        val isLocked = locked
         val isDeleted = deleted
         main.cancel()
-        if (doc == null || isDeleted) return
-        launchPersist(doc, fid, gen, deleteIfBlank = true)
+        if (!bound || doc == null || isDeleted) return
+        launchPersist(doc, fid, isLocked, gen, deleteIfBlank = true)
     }
 
     /** Activity 进入后台时立即保存 */
     fun flush() {
-        if (closed || deleted) return
+        if (closed || deleted || !docBound) return
         val ed = editor ?: return
         if (editGen <= savedGen) return
         saveJob?.cancel()
         val doc = ed.snapshot()
         if (doc.isBlank && noteId == null) return
-        launchPersist(doc, folderId, editGen, deleteIfBlank = false)
+        launchPersist(doc, folderId, locked, editGen, deleteIfBlank = false)
     }
 
     // ------------------------------------------------ 操作
 
     fun togglePin() {
-        if (deleted) return
+        if (deleted || !docBound) return
         main.launch {
             if (noteId == null) {
                 val doc = editor?.snapshot() ?: return@launch
                 if (doc.isBlank) return@launch
-                launchPersist(doc, folderId, editGen, deleteIfBlank = false).join()
+                launchPersist(doc, folderId, locked, editGen, deleteIfBlank = false).join()
             }
             val id = noteId ?: return@launch
             val next = !pinned
             pinned = next
             repo.setPinned(id, next)
+        }
+    }
+
+    fun updateLocked(target: Boolean) {
+        if (deleted) return
+        main.launch {
+            if (noteId == null && docBound) {
+                val doc = editor?.snapshot()
+                if (doc != null && !doc.isBlank) {
+                    launchPersist(doc, folderId, target, editGen, deleteIfBlank = false).join()
+                }
+            }
+            locked = target
+            saveMutex.withLock {
+                val id = noteId ?: return@withLock
+                repo.setLocked(id, target)
+            }
         }
     }
 
@@ -247,11 +308,25 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
         }
     }
 
+    /** 启动相册/相机/手绘前记住当前光标位置，返回后在原光标处插入而不是跳到末尾 */
+    fun prepareInsert() {
+        val ed = editor ?: return
+        pendingInsertPos = if (focused || ed.hasFocus()) ed.selectionStart.takeIf { it >= 0 } else null
+    }
+
     fun insert(att: Attachment) {
         val ed = editor ?: return
+        if (!docBound || deleted) return
+        val savedPos = pendingInsertPos
+        pendingInsertPos = null
         if (!ed.hasFocus()) {
             ed.requestFocus()
-            ed.moveCursorToEnd()
+            if (savedPos != null) {
+                val max = ((ed.text?.length ?: 1) - 1).coerceAtLeast(0)
+                ed.setSelection(savedPos.coerceIn(0, max))
+            } else {
+                ed.moveCursorToEnd()
+            }
         }
         ed.insertAttachment(att)
     }

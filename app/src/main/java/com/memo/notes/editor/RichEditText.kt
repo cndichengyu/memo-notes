@@ -134,9 +134,9 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
 
     fun snapshot(): NoteDoc = DocSpannable.extract(text!!)
 
-    /** 深浅色切换：用新主题重建 span，保留选区与撤销栈 */
+    /** 深浅色或字体设置切换：用新主题重建 span，保留选区与撤销栈 */
     fun applyTheme(newTheme: EditorTheme) {
-        if (newTheme.dark == theme.dark) return
+        if (newTheme.dark == theme.dark && newTheme.fontVersion == theme.fontVersion) return
         val doc = snapshot()
         val a = selectionStart
         val b = selectionEnd

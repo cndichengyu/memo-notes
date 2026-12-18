@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
@@ -44,6 +45,8 @@ import com.memo.notes.NotesApp
 import com.memo.notes.data.Folder
 import com.memo.notes.data.FolderRef
 import com.memo.notes.data.NotesDb
+import com.memo.notes.editor.AppFonts
+import com.memo.notes.security.PrivacyLock
 import com.memo.notes.ui.LocalIsTop
 import com.memo.notes.ui.Navigator
 import com.memo.notes.ui.Route
@@ -60,7 +63,10 @@ import com.memo.notes.ui.components.IosAlert
 import com.memo.notes.ui.components.IosMenu
 import com.memo.notes.ui.components.LargeTitle
 import com.memo.notes.ui.components.MenuItem
+import com.memo.notes.ui.components.PrivacySetupSheet
+import com.memo.notes.ui.components.PrivacyUnlockFlow
 import com.memo.notes.ui.components.SectionHeader
+import com.memo.notes.ui.components.SettingsSheet
 import com.memo.notes.ui.components.T
 import com.memo.notes.ui.components.groupShape
 import com.memo.notes.ui.notes.SearchResults
@@ -72,6 +78,8 @@ private sealed interface FolderDialog {
     data class Rename(val folder: Folder) : FolderDialog
     data class Delete(val folder: Folder) : FolderDialog
 }
+
+private enum class VaultAuth { SetPassword, Unlock }
 
 private class FolderRowData(val key: String, val ref: FolderRef, val name: String, val count: Int, val folder: Folder?)
 
@@ -86,6 +94,8 @@ fun FoldersScreen(nav: Navigator) {
     var searching by rememberSaveable { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<FolderDialog?>(null) }
     var menu by remember { mutableStateOf<Pair<Long, IntOffset>?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    var vaultAuth by remember { mutableStateOf<VaultAuth?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val isTop = LocalIsTop.current
@@ -129,10 +139,10 @@ fun FoldersScreen(nav: Navigator) {
                                 modifier = Modifier.heightIn(min = 54.dp),
                                 separatorStart = if (editing && userFolder) 100.dp else 64.dp,
                                 onClick = {
-                                    if (editing && userFolder) dialog = FolderDialog.Rename(r.folder!!)
+                                    if (editing && userFolder) dialog = FolderDialog.Rename(r.folder)
                                     else nav.push(Route.Notes(r.ref, if (r.ref == FolderRef.All) "全部备忘录" else r.name))
                                 },
-                                onLongPress = if (userFolder) { o -> menu = r.folder!!.id to IntOffset(o.x.toInt(), o.y.toInt()) } else null,
+                                onLongPress = if (userFolder) { o -> menu = r.folder.id to IntOffset(o.x.toInt(), o.y.toInt()) } else null,
                             ) {
                                 AnimatedVisibility(editing && userFolder, enter = expandHorizontally(), exit = shrinkHorizontally()) {
                                     Box(Modifier.padding(end = 14.dp)) {
@@ -141,7 +151,7 @@ fun FoldersScreen(nav: Navigator) {
                                                 .size(22.dp)
                                                 .clip(CircleShape)
                                                 .background(c.destructive)
-                                                .clickable { dialog = FolderDialog.Delete(r.folder!!) },
+                                                .clickable { r.folder?.let { dialog = FolderDialog.Delete(it) } },
                                             contentAlignment = Alignment.Center,
                                         ) { Box(Modifier.size(width = 11.dp, height = 2.dp).background(Color.White)) }
                                     }
@@ -166,9 +176,39 @@ fun FoldersScreen(nav: Navigator) {
                         }
                     }
                 }
+                if (s != null) {
+                    item(key = "privacy_gap") { Spacer(Modifier.height(18.dp)) }
+                    item(key = "privacy_vault") {
+                        Box(Modifier.padding(horizontal = 16.dp).clip(groupShape(first = true, last = true))) {
+                            GroupedRow(
+                                first = true, last = true,
+                                modifier = Modifier.heightIn(min = 56.dp),
+                                onClick = {
+                                    when {
+                                        !PrivacyLock.isConfigured -> vaultAuth = VaultAuth.SetPassword
+                                        !PrivacyLock.unlocked -> vaultAuth = VaultAuth.Unlock
+                                        else -> nav.push(Route.Notes(FolderRef.Locked, "隐私笔记"))
+                                    }
+                                },
+                            ) {
+                                Icon(if (PrivacyLock.unlocked) Ic.Unlock else Ic.Lock, c.tint, 26.dp)
+                                Spacer(Modifier.width(16.dp))
+                                T("隐私笔记", size = 17.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                                T(
+                                    if (!PrivacyLock.isConfigured && s.locked == 0) "未开启" else s.locked.toString(),
+                                    size = 16.sp, color = c.secondary,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Icon(Ic.ChevronRight, c.tertiary, 15.dp)
+                            }
+                        }
+                    }
+                }
                 // HarmonyOS Sans 许可要求在应用内显著注明所用字体
                 item(key = "credits") {
-                    T("字体：HarmonyOS Sans、Inter　表情：Fluent Emoji", size = 12.sp, color = c.secondary, modifier = Modifier.padding(start = 36.dp, end = 36.dp, top = 24.dp))
+                    val fontDesc = if (AppFonts.bundledTextActive) "HarmonyOS Sans、Inter" else "系统自带"
+                    val emojiDesc = if (AppFonts.emojiAvailable) "Fluent Emoji" else "系统自带"
+                    T("字体：$fontDesc　表情：$emojiDesc", size = 12.sp, color = c.secondary, modifier = Modifier.padding(start = 36.dp, end = 36.dp, top = 24.dp))
                 }
             }
         }
@@ -177,6 +217,9 @@ fun FoldersScreen(nav: Navigator) {
             FloatingTopBar(
                 scrolled = scrolled,
                 smallTitle = "文件夹",
+                left = {
+                    GlassCircle(Ic.Settings) { showSettings = true }
+                },
                 right = {
                     GlassCircle(Ic.FolderPlus, iconSize = 24.dp, overlay = Ic.PlusSmall) { dialog = FolderDialog.New }
                     Spacer(Modifier.width(10.dp))
@@ -234,6 +277,29 @@ fun FoldersScreen(nav: Navigator) {
                     dialog = null
                 },
             ),
+        )
+    }
+
+    if (showSettings) {
+        SettingsSheet(onDismiss = { showSettings = false })
+    }
+
+    when (vaultAuth) {
+        null -> Unit
+        VaultAuth.SetPassword -> PrivacySetupSheet(
+            onDismiss = { vaultAuth = null },
+            onConfigured = {
+                vaultAuth = null
+                nav.push(Route.Notes(FolderRef.Locked, "隐私笔记"))
+            },
+        )
+        VaultAuth.Unlock -> PrivacyUnlockFlow(
+            title = "解锁隐私笔记",
+            onDismiss = { vaultAuth = null },
+            onUnlocked = {
+                vaultAuth = null
+                nav.push(Route.Notes(FolderRef.Locked, "隐私笔记"))
+            },
         )
     }
 }

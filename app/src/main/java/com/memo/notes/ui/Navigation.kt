@@ -49,7 +49,12 @@ sealed interface Route {
     }
 
     @Immutable
-    data class Editor(val noteId: Long?, val folderId: Long, val token: Long = seq.incrementAndGet()) : Route {
+    data class Editor(
+        val noteId: Long?,
+        val folderId: Long,
+        val initialLocked: Boolean = false,
+        val token: Long = seq.incrementAndGet(),
+    ) : Route {
         override val key = "editor:$token"
     }
 

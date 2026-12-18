@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -134,7 +135,12 @@ fun T(
         },
     )
     // 含多人表情序列时，交给系统表情绘制（Fluent 没有这类表情）
-    val rich = remember(text) { if (com.memo.notes.editor.EmojiFallback.hasCandidate(text)) com.memo.notes.editor.EmojiFallback.annotate(text) else null }
+    val fontVer = com.memo.notes.editor.AppFonts.configVersion
+    val rich = remember(text, fontVer) {
+        if (com.memo.notes.editor.AppFonts.emojiAvailable && com.memo.notes.editor.EmojiFallback.hasCandidate(text)) {
+            com.memo.notes.editor.EmojiFallback.annotate(text)
+        } else null
+    }
     if (rich != null) BasicText(rich, modifier, style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     else BasicText(text, modifier, style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
@@ -454,12 +460,57 @@ class MenuItem(
     val onClick: () -> Unit,
 )
 
-/** items 中的 null 表示分组粗分隔线 */
+/** 菜单内容卡片（供弹窗与窗内浮层共用） */
 @Composable
-fun IosMenu(anchor: IntOffset, onDismiss: () -> Unit, items: List<MenuItem?>, alignEnd: Boolean = false) {
+private fun IosMenuCard(items: List<MenuItem?>, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalIos.current
     val scale = remember { Animatable(0.85f) }
     LaunchedEffect(Unit) { scale.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 700f)) }
+    Column(
+        modifier
+            .graphicsLayer {
+                scaleX = scale.value; scaleY = scale.value
+                alpha = ((scale.value - 0.85f) / 0.15f).coerceIn(0f, 1f)
+            }
+            .width(254.dp)
+            .shadow(24.dp, RoundedCornerShape(22.dp), ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.25f))
+            .clip(RoundedCornerShape(22.dp))
+            .background(c.menuBg)
+            .verticalScroll(rememberScrollState())
+    ) {
+        items.forEachIndexed { i, item ->
+            if (item == null) {
+                Box(Modifier.fillMaxWidth().height(8.dp).background(c.fill))
+            } else {
+                if (i > 0 && items[i - 1] != null) Box(Modifier.fillMaxWidth().height(0.5.dp).background(c.separator))
+                var pressed by remember { mutableStateOf(false) }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(if (pressed) c.pressed else Color.Transparent)
+                        .pointerInput(item) {
+                            detectTapGestures(
+                                onPress = { pressed = true; tryAwaitRelease(); pressed = false },
+                                onTap = { onDismiss(); item.onClick() },
+                            )
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(22.dp)) {
+                        if (item.checked) Icon(Ic.Check, c.label, 16.dp)
+                    }
+                    T(item.title, size = 17.sp, color = if (item.destructive) c.destructive else c.label, modifier = Modifier.weight(1f), maxLines = 1)
+                    if (item.icon != null) Icon(item.icon, if (item.destructive) c.destructive else c.label, 20.dp)
+                }
+            }
+        }
+    }
+}
+
+/** items 中的 null 表示分组粗分隔线 */
+@Composable
+fun IosMenu(anchor: IntOffset, onDismiss: () -> Unit, items: List<MenuItem?>, alignEnd: Boolean = false) {
     Popup(
         popupPositionProvider = remember(anchor, alignEnd) {
             object : PopupPositionProvider {
@@ -475,46 +526,33 @@ fun IosMenu(anchor: IntOffset, onDismiss: () -> Unit, items: List<MenuItem?>, al
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        Column(
-            Modifier
-                .graphicsLayer {
-                    scaleX = scale.value; scaleY = scale.value
-                    alpha = ((scale.value - 0.85f) / 0.15f).coerceIn(0f, 1f)
-                }
-                .width(254.dp)
-                .shadow(24.dp, RoundedCornerShape(22.dp), ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.25f))
-                .clip(RoundedCornerShape(22.dp))
-                .background(c.menuBg)
-                .verticalScroll(rememberScrollState())
-        ) {
-            items.forEachIndexed { i, item ->
-                if (item == null) {
-                    Box(Modifier.fillMaxWidth().height(8.dp).background(c.fill))
-                } else {
-                    if (i > 0 && items[i - 1] != null) Box(Modifier.fillMaxWidth().height(0.5.dp).background(c.separator))
-                    var pressed by remember { mutableStateOf(false) }
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(if (pressed) c.pressed else Color.Transparent)
-                            .pointerInput(item) {
-                                detectTapGestures(
-                                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-                                    onTap = { onDismiss(); item.onClick() },
-                                )
-                            }
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.width(22.dp)) {
-                            if (item.checked) Icon(Ic.Check, c.label, 16.dp)
-                        }
-                        T(item.title, size = 17.sp, color = if (item.destructive) c.destructive else c.label, modifier = Modifier.weight(1f), maxLines = 1)
-                        if (item.icon != null) Icon(item.icon, if (item.destructive) c.destructive else c.label, 20.dp)
-                    }
-                }
-            }
-        }
+        IosMenuCard(items = items, onDismiss = onDismiss)
+    }
+}
+
+/**
+ * 窗内浮层菜单：不新建 Android PopupWindow，避免在编辑态抢走 EditText 焦点或触发输入法反复显隐。
+ */
+@Composable
+fun BoxScope.IosInlineMenu(
+    alignment: Alignment,
+    modifier: Modifier = Modifier,
+    onDismiss: () -> Unit,
+    items: List<MenuItem?>,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+    ) {
+        IosMenuCard(
+            items = items,
+            onDismiss = onDismiss,
+            modifier = Modifier
+                .align(alignment)
+                .then(modifier)
+                .pointerInput(Unit) { detectTapGestures { } },
+        )
     }
 }
 
@@ -617,13 +655,16 @@ fun IosSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit)
                 .pointerInput(Unit) { detectTapGestures { onDismiss() } },
             contentAlignment = Alignment.BottomCenter,
         ) {
+            val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
             Column(
                 Modifier
                     .fillMaxWidth()
                     .graphicsLayer { translationY = size.height * offset.value }
-                    .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                    .background(c.groupedBg)
+                    .clip(sheetShape)
+                    .background(if (c.dark) Color(0xFF121214) else c.groupedBg)
+                    .then(if (c.dark) Modifier.border(0.5.dp, c.glassBorder, sheetShape) else Modifier)
                     .pointerInput(Unit) { detectTapGestures { } }
+                    .imePadding()
                     .navigationBarsPadding()
                     .padding(bottom = 12.dp),
                 content = content,

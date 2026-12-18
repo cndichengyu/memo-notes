@@ -5,7 +5,7 @@
 # 备忘录 · Memo Notes
 
 一款 iOS 风格的安卓原生富文本备忘录  
-**富文本 · 清单 · 表格 · 手绘 · 3D 表情 · 纯本地离线**
+**富文本 · 清单 · 表格 · 手绘 · 隐私笔记 · 纯本地离线**
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/cndichengyu/memo-notes/releases/latest)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
@@ -31,8 +31,8 @@
 前往 [**Releases 页面**](https://github.com/cndichengyu/memo-notes/releases/latest) 下载最新的 APK 安装包直接安装即可。
 
 - **系统要求**：Android 8.0（API 26）及以上
-- **字体与 3D 表情**：依赖 Android 10（API 29）的自定义字体回退接口；Android 8 / 9 设备可正常运行，自动使用系统默认字体与表情
-- **隐私说明**：未声明网络权限，无统计、无广告、无云端上传，数据完全保留在本地
+- **字体与表情**：内置字体与 Fluent 渐变表情依赖 Android 10（API 29）的自定义字体回退接口，应用内支持随时切换为系统自带字体或系统自带表情；Android 8 / 9 设备自动使用系统默认样式
+- **隐私说明**：未声明网络权限，无统计、无广告、无云端上传，数据完全保留在本地；支持为敏感备忘录开启本地隐私密码与指纹/面容锁定
 
 ---
 
@@ -94,9 +94,15 @@
   - 支持按编辑日期、创建日期、标题排序；支持左滑快捷移动 / 删除、批量多选管理
   - 内置「最近删除」回收站，30 天后自动清理，并自动回收未引用的附件图片
   - 全文搜索实时高亮匹配关键词，支持将备忘录作为纯文本分享到其他应用
-- **精心调校的字体与 3D 表情**
+- **隐私笔记与本地保护**
+  - 首页独立「隐私笔记」空间，普通备忘录也可在编辑页菜单或列表长按中一键移入/移出
+  - 支持两种保护模式自由切换：**手机开屏解锁**（直接调用安卓系统指纹、人脸与锁屏密码，无需额外记密码）或 **独立隐私密码**（随机盐 + PBKDF2WithHmacSHA256 本地校验，同样支持指纹/人脸快捷解锁）
+  - 与普通文件夹和全局搜索彻底隔离，回收站中自动隐藏锁定笔记的标题、预览与缩略图
+  - 查看已解锁隐私笔记时自动开启防截屏（`FLAG_SECURE`），支持一键立即锁定，切入后台自动重新上锁
+- **精心调校的字体与高清渐变表情（支持切换系统自带）**
   - 中文采用 **HarmonyOS Sans SC**（常规 + 半粗），英文与数字采用 **Inter** 可变字体，等宽段落使用系统等宽字体
-  - 内置基于 **Microsoft Fluent Emoji 3D** 构建的 CBDT/CBLC 彩色位图字体（`MemoEmoji.ttf`），在编辑器、列表与搜索页全局生效；Fluent 未涵盖的多人 ZWJ 组合与国旗表情自动无感回退到系统表情
+  - 内置基于 **Microsoft Fluent Emoji Color** 矢量 SVG 渲染构建的高清 CBDT/CBLC 彩色位图字体（`MemoEmoji.ttf`，96×96），Fluent 未涵盖的多人 ZWJ 组合与国旗表情自动无感回退到系统表情
+  - 首页左上角「设置」中可实时切换 **内置字体 / 系统自带字体** 与 **内置渐变表情 / 系统自带表情**，带排版预览，切换后即时生效无需重启
   - 字体文件在 APK 中以未压缩形式存储，运行时直接内存映射（`mmap`），启动快、内存占用低
 
 ---
@@ -109,28 +115,29 @@
 | 富文本引擎 | 原生 `EditText` + 自定义 Span（`RichEditText` / `ParaSpan` / `RichCharSpan` / 图片与表格 `ReplacementSpan`），兼顾长文输入性能与精细排版 |
 | 文档序列化 | 轻量二进制编码 `DocCodec`，直接读写文本、段落属性、字符样式区间与附件偏移 |
 | 本地存储 | Android 原生 `SQLiteOpenHelper`（开启 WAL 模式）+ 协程 Flow 响应式查询，无 ORM / 注解处理器开销 |
-| 表情字体构建 | `tools/emoji/` 提供基于 `fonttools`、`pillow`、`uharfbuzz`、`pngquant` 的完整构建与塑形验证脚本 |
+| 表情字体构建 | `tools/emoji/` 提供基于 `fonttools`、`pillow`、`resvg-py`、`uharfbuzz`、`pngquant` 的完整构建与塑形验证脚本 |
 
 ### 目录结构
 
 ```text
 app/src/main/
 ├── assets/
-│   ├── emoji/          # MemoEmoji.ttf（Fluent 3D 位图字体）及 MIT 许可
+│   ├── emoji/          # MemoEmoji.ttf（Fluent Color 矢量渲染位图字体）及 MIT 许可
 │   └── fonts/          # HarmonyOS Sans SC、Inter 字体文件及对应许可
 └── java/com/memo/notes/
     ├── doc/            # 文档模型（NoteDoc）与二进制编解码（DocCodec）
     ├── data/           # SQLite 数据库、Repository、图片附件存储与清理
     ├── editor/         # RichEditText、Span 绘制、字体回退（AppFonts）、图片缓存
+    ├── security/       # 隐私笔记本地密码哈希、生物识别解锁与防截屏控制
     └── ui/
-        ├── folders/    # 文件夹页
+        ├── folders/    # 文件夹页与隐私笔记入口
         ├── notes/      # 备忘录列表、画廊视图、搜索页
         ├── editor/     # 编辑页、格式面板、表格编辑器、手绘画板、图片查看器
-        ├── components/ # 玻璃质感悬浮栏、弹出菜单、弹窗、矢量图标
+        ├── components/ # 玻璃质感悬浮栏、弹出菜单、设置与隐私密码面板、矢量图标
         └── theme/      # 浅色 / 深色配色体系
 tools/
 ├── env.example.sh      # 命令行构建环境变量模板
-└── emoji/              # Fluent 3D 表情字体生成与校验脚本（见 tools/emoji/README.md）
+└── emoji/              # Fluent Color 表情字体生成与校验脚本（见 tools/emoji/README.md）
 ```
 
 ---
@@ -165,7 +172,7 @@ source tools/env.sh
 > **提示**：
 > - `release` 构建已启用 R8 混淆与资源压缩；默认使用本地 debug 签名方便直接安装测试，如需上架分发请配置自己的 `signingConfig`。
 > - 仅在 `debug` 构建中包含一个 `DemoSeedActivity`，可用于向空数据库填充演示备忘录（`adb shell am start -n com.memo.notes/.DemoSeedActivity`，注意会清空当前调试数据）；`release` 构建不包含此入口。
-> - 如需重新生成 3D 表情字体，请参阅 [tools/emoji/README.md](tools/emoji/README.md)。
+> - 如需重新生成表情字体，请参阅 [tools/emoji/README.md](tools/emoji/README.md)。
 
 ---
 
@@ -175,4 +182,4 @@ source tools/env.sh
 - 随应用打包的第三方字体与表情资源分别遵循其原始许可，许可原文均保留于 `app/src/main/assets/` 对应目录下：
   - **HarmonyOS Sans SC** — 版权归华为终端有限公司所有，遵循 [HarmonyOS Sans Fonts License Agreement](app/src/main/assets/fonts/LICENSE-HarmonyOS-Sans.txt)（未修改原文件，随本应用一并分发）
   - **Inter** — 遵循 [SIL Open Font License 1.1](app/src/main/assets/fonts/LICENSE-Inter.txt)
-  - **Fluent Emoji 3D** — 基于 [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji)，遵循 [MIT License](app/src/main/assets/emoji/LICENSE-fluentui-emoji.txt)
+  - **Fluent Emoji Color** — 基于 [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji)，遵循 [MIT License](app/src/main/assets/emoji/LICENSE-fluentui-emoji.txt)

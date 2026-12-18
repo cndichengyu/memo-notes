@@ -11,7 +11,7 @@ import com.memo.notes.doc.ParaStyle
 import kotlin.math.ceil
 
 /** 编辑器排版参数（尺寸按 iOS 备忘录的 pt 值换算为 sp/dp）。 */
-class EditorTheme(context: Context, val dark: Boolean) {
+class EditorTheme(context: Context, val dark: Boolean, val fontVersion: Int = AppFonts.configVersion) {
     private val dm = context.resources.displayMetrics
 
     fun dp(v: Float): Float = v * dm.density

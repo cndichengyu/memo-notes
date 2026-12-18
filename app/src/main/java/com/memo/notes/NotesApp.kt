@@ -31,6 +31,7 @@ class NotesApp : Application() {
         super.onCreate()
         instance = this
         com.memo.notes.editor.AppFonts.init(this)
+        com.memo.notes.security.PrivacyLock.init(this)
         repo = NotesRepository(this)
         attachments = AttachmentStore(this)
         appScope.launch(Dispatchers.IO) {
@@ -59,7 +60,7 @@ class NotesApp : Application() {
             "未完成的事项" to ParaAttrs(list = ListKind.CHECK),
             "“块引用”会在左侧显示一条竖线。" to ParaAttrs(quote = true),
             "在行首输入 “- ”、“* ” 或 “1. ” 会自动变成列表。" to ParaAttrs.BODY,
-            "表情使用 Fluent 3D 风格 😀🎉👍🏻❤️ 1️⃣ ✅ 📝" to ParaAttrs.BODY,
+            "表情使用 Fluent 渐变风格 😀🎉👍🏻❤️ 1️⃣ ✅ 📝（可在设置中切换系统字体与表情）" to ParaAttrs.BODY,
         )
         val text = lines.joinToString("\n") { it.first }
         fun range(sub: String): Pair<Int, Int> { val i = text.indexOf(sub); return i to i + sub.length }

@@ -72,7 +72,10 @@ import com.memo.notes.data.NoteSummary
 import com.memo.notes.data.NotesDb
 import com.memo.notes.data.SortOrder
 import com.memo.notes.doc.DocCodec
+import com.memo.notes.editor.AppFonts
 import com.memo.notes.editor.DocSpannable
+import com.memo.notes.security.PrivacyLock
+import com.memo.notes.security.SecureWindowEffect
 import com.memo.notes.ui.Dates
 import com.memo.notes.ui.LocalIsTop
 import com.memo.notes.ui.Navigator
@@ -89,7 +92,10 @@ import com.memo.notes.ui.components.IosAlert
 import com.memo.notes.ui.components.IosMenu
 import com.memo.notes.ui.components.IosSheet
 import com.memo.notes.ui.components.LargeTitle
+import com.memo.notes.ui.components.LockedPlaceholder
 import com.memo.notes.ui.components.MenuItem
+import com.memo.notes.ui.components.PrivacySetupSheet
+import com.memo.notes.ui.components.PrivacyUnlockFlow
 import com.memo.notes.ui.components.SectionHeader
 import com.memo.notes.ui.components.SwipeAction
 import com.memo.notes.ui.components.SwipeRow
@@ -114,10 +120,15 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
     val repo = app.repo
     val ref = route.ref
     val trash = ref == FolderRef.Trash
+    val isLockedVault = ref == FolderRef.Locked
+    val unlocked = PrivacyLock.unlocked
+    val vaultLocked = isLockedVault && !unlocked
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val density = LocalDensity.current
     val isTop = LocalIsTop.current
+
+    SecureWindowEffect(enabled = isLockedVault && unlocked)
 
     var sort by remember { mutableStateOf(SortOrder.entries.getOrElse(app.prefs.getInt("sort", 0)) { SortOrder.MODIFIED }) }
     var gallery by remember { mutableStateOf(app.prefs.getBoolean("gallery", false)) }
@@ -133,6 +144,8 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
     var rowMenu by remember { mutableStateOf<Pair<Long, IntOffset>?>(null) }
     var moving by remember { mutableStateOf<List<Long>?>(null) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
+    var showUnlock by remember { mutableStateOf(false) }
+    var pendingLockNoteId by remember { mutableStateOf<Long?>(null) }
     val openKey = remember { mutableStateOf<Any?>(null) }
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
@@ -164,6 +177,15 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
     val actions = remember(trash) {
         NoteActions(
             pin = { n -> scope.launch { repo.setPinned(n.id, !n.pinned) } },
+            toggleLock = { n ->
+                if (n.locked) {
+                    scope.launch { repo.setLocked(n.id, false) }
+                } else if (PrivacyLock.isConfigured) {
+                    scope.launch { repo.setLocked(n.id, true) }
+                } else {
+                    pendingLockNoteId = n.id
+                }
+            },
             trash = { n -> scope.launch { repo.trash(n.id) } },
             move = { n -> moving = listOf(n.id) },
             share = { n -> scope.launch { shareNote(context, n.id) } },
@@ -174,6 +196,19 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
 
     Box(Modifier.fillMaxSize().background(c.groupedBg)) {
         val list = notes
+        if (vaultLocked) {
+            LockedPlaceholder(
+                title = "隐私笔记已锁定",
+                subtitle = if (PrivacyLock.usesDeviceLock) "验证手机指纹、人脸或锁屏密码以查看隐私笔记" else "输入隐私密码或验证指纹/人脸以查看隐私笔记",
+                buttonText = "解锁隐私笔记",
+                onUnlockClick = { showUnlock = true },
+            )
+            FloatingTopBar(
+                scrolled = false,
+                smallTitle = null,
+                left = { GlassCircle(Ic.ChevronLeft) { nav.pop() } },
+            )
+        } else {
         when {
             searching && query.isNotBlank() ->
                 SearchResults(query, ref, nav, PaddingValues(top = statusTop + 8.dp, bottom = navBottom + 90.dp))
@@ -181,6 +216,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                 title = title, notes = list, sort = sort, gridState = gridState,
                 topPad = statusTop + 62.dp, bottomPad = navBottom + 96.dp,
                 onOpen = ::open, selecting = selecting, selected = selected,
+                unlocked = unlocked,
             )
             else -> LazyColumn(
                 state = listState,
@@ -200,7 +236,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                 if (list != null && list.isEmpty()) {
                     item(key = "empty") {
                         Box(Modifier.fillMaxWidth().height(360.dp), contentAlignment = Alignment.Center) {
-                            T("无备忘录", size = 17.sp, color = c.secondary)
+                            T(if (isLockedVault) "无隐私笔记" else "无备忘录", size = 17.sp, color = c.secondary)
                         }
                     }
                 }
@@ -211,13 +247,14 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                         itemsIndexed(rows, key = { _, n -> n.id }) { i, n ->
                             NoteRow(
                                 n = n, first = i == 0, last = i == rows.lastIndex,
-                                sort = sort, trash = trash, showFolder = ref == FolderRef.All,
+                                sort = sort, trash = trash, showFolder = ref == FolderRef.All || isLockedVault,
                                 selecting = selecting, isSelected = n.id in selected,
                                 openKey = openKey, actions = actions,
                                 menuOpen = rowMenu?.first == n.id, menuAnchor = rowMenu?.second,
                                 onOpen = { open(n) },
                                 onMenu = { off -> rowMenu = n.id to off },
                                 onDismissMenu = { rowMenu = null },
+                                unlocked = unlocked,
                             )
                         }
                     }
@@ -234,6 +271,14 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                     if (selecting) {
                         GlassPill("完成", bold = true) { selecting = false; selected.clear() }
                     } else {
+                        if (isLockedVault) {
+                            GlassCircle(Ic.Unlock, tint = c.tint) {
+                                selecting = false; selected.clear()
+                                searching = false; query = ""
+                                PrivacyLock.lockAll()
+                            }
+                            Spacer(Modifier.width(10.dp))
+                        }
                         Box {
                             GlassCircle(Ic.Ellipsis) { topMenu = true }
                             if (topMenu) {
@@ -298,9 +343,30 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                 onActive = { searching = it },
                 modifier = Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding(),
             ) {
-                if (!trash) GlassCircle(Ic.Compose, size = 50.dp) { nav.push(Route.Editor(null, newFolderId)) }
+                if (!trash) GlassCircle(Ic.Compose, size = 50.dp) {
+                    nav.push(Route.Editor(null, newFolderId, initialLocked = isLockedVault))
+                }
             }
         }
+        }
+    }
+
+    if (showUnlock) {
+        PrivacyUnlockFlow(
+            title = "解锁隐私笔记",
+            onDismiss = { showUnlock = false },
+            onUnlocked = { showUnlock = false },
+        )
+    }
+
+    pendingLockNoteId?.let { noteId ->
+        PrivacySetupSheet(
+            onDismiss = { pendingLockNoteId = null },
+            onConfigured = {
+                pendingLockNoteId = null
+                scope.launch { repo.setLocked(noteId, true) }
+            },
+        )
     }
 
     moving?.let { ids ->
@@ -347,6 +413,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
 
 class NoteActions(
     val pin: (NoteSummary) -> Unit,
+    val toggleLock: (NoteSummary) -> Unit,
     val trash: (NoteSummary) -> Unit,
     val move: (NoteSummary) -> Unit,
     val share: (NoteSummary) -> Unit,
@@ -390,8 +457,10 @@ fun NoteRow(
     onDismissMenu: () -> Unit,
     highlight: String? = null,
     interactiveActions: Boolean = true,
+    unlocked: Boolean = PrivacyLock.unlocked,
 ) {
     val c = LocalIos.current
+    val concealed = n.locked && !unlocked
     val shape = groupShape(first, last)
     val leading = if (trash || selecting || !interactiveActions) emptyList() else listOf(
         SwipeAction(Ic.PinFill, if (n.pinned) "取消置顶" else "置顶", c.tint) { actions.pin(n) }
@@ -429,7 +498,19 @@ fun NoteRow(
                     ) { if (isSelected) Icon(Ic.Check, c.onTint, 14.dp) }
                 }
                 Column(Modifier.weight(1f).padding(vertical = 11.dp)) {
-                    HighlightText(n.title.ifEmpty { "新备忘录" }, highlight, 17.sp, FontWeight.SemiBold, c.label)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (n.locked) {
+                            Icon(if (concealed) Ic.Lock else Ic.Unlock, c.tint, 15.dp)
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Box(Modifier.weight(1f)) {
+                            HighlightText(
+                                text = if (concealed) "隐私备忘录" else n.title.ifEmpty { "新备忘录" },
+                                query = if (concealed) null else highlight,
+                                size = 17.sp, weight = FontWeight.SemiBold, color = c.label,
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val ts = when {
@@ -440,7 +521,11 @@ fun NoteRow(
                         T(Dates.rowLabel(ts), size = 15.sp, color = c.secondary)
                         Spacer(Modifier.width(8.dp))
                         Box(Modifier.weight(1f)) {
-                            HighlightText(n.snippet.ifEmpty { "无附加文本" }, highlight, 15.sp, FontWeight.Normal, c.secondary)
+                            HighlightText(
+                                text = if (concealed) "已锁定" else n.snippet.ifEmpty { "无附加文本" },
+                                query = if (concealed) null else highlight,
+                                size = 15.sp, weight = FontWeight.Normal, color = c.secondary,
+                            )
                         }
                     }
                     if (showFolder && n.folderName != null) {
@@ -451,7 +536,7 @@ fun NoteRow(
                         }
                     }
                 }
-                if (n.thumb != null) {
+                if (!concealed && n.thumb != null) {
                     Spacer(Modifier.width(10.dp))
                     Thumb(n.thumb, Modifier.size(48.dp))
                 }
@@ -464,13 +549,19 @@ fun NoteRow(
                 items = if (trash) listOf(
                     MenuItem("恢复", Ic.Restore) { actions.restore(n) },
                     MenuItem("永久删除", Ic.Trash, destructive = true) { actions.deleteForever(n) },
-                ) else listOf(
-                    MenuItem(if (n.pinned) "取消置顶备忘录" else "置顶备忘录", Ic.Pin) { actions.pin(n) },
-                    MenuItem("共享备忘录", Ic.Share) { actions.share(n) },
-                    MenuItem("移动", Ic.MoveFolder) { actions.move(n) },
-                    null,
-                    MenuItem("删除", Ic.Trash, destructive = true) { actions.trash(n) },
-                ),
+                ) else buildList {
+                    add(MenuItem(if (n.pinned) "取消置顶备忘录" else "置顶备忘录", Ic.Pin) { actions.pin(n) })
+                    if (!concealed) add(MenuItem("共享备忘录", Ic.Share) { actions.share(n) })
+                    add(
+                        MenuItem(
+                            title = if (n.locked) "移出隐私笔记" else "移入隐私笔记",
+                            icon = if (n.locked) Ic.Unlock else Ic.Lock,
+                        ) { actions.toggleLock(n) }
+                    )
+                    add(MenuItem("移动", Ic.MoveFolder) { actions.move(n) })
+                    add(null)
+                    add(MenuItem("删除", Ic.Trash, destructive = true) { actions.trash(n) })
+                },
             )
         }
     }
@@ -480,9 +571,10 @@ fun NoteRow(
 @Composable
 fun HighlightText(text: String, query: String?, size: androidx.compose.ui.unit.TextUnit, weight: FontWeight, color: androidx.compose.ui.graphics.Color) {
     val c = LocalIos.current
-    val annotated: AnnotatedString = remember(text, query, c) {
+    val fontVer = AppFonts.configVersion
+    val annotated: AnnotatedString = remember(text, query, c, fontVer) {
         buildAnnotatedString {
-            append(com.memo.notes.editor.EmojiFallback.annotate(text))
+            append(if (AppFonts.emojiAvailable) com.memo.notes.editor.EmojiFallback.annotate(text) else AnnotatedString(text))
             if (!query.isNullOrBlank()) {
                 val q = query.trim()
                 if (q.isNotEmpty()) {
@@ -509,13 +601,14 @@ fun HighlightText(text: String, query: String?, size: androidx.compose.ui.unit.T
 fun SearchResults(query: String, ref: FolderRef, nav: Navigator, padding: PaddingValues) {
     val c = LocalIos.current
     val repo = NotesApp.instance.repo
-    val results by produceState<List<NoteSummary>?>(null, query, ref) {
+    val unlocked = PrivacyLock.unlocked
+    val results by produceState<List<NoteSummary>?>(null, query, ref, unlocked) {
         if (query.isBlank()) { value = emptyList(); return@produceState }
         delay(120)
         repo.searchFlow(ref, query, SortOrder.MODIFIED).collect { value = it }
     }
     val openKey = remember { mutableStateOf<Any?>(null) }
-    val noop = remember { NoteActions({}, {}, {}, {}, {}, {}) }
+    val noop = remember { NoteActions({}, {}, {}, {}, {}, {}, {}) }
     LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = padding) {
         item { LargeTitle("搜索") }
         val list = results
@@ -560,6 +653,7 @@ private fun GalleryGrid(
     onOpen: (NoteSummary) -> Unit,
     selecting: Boolean,
     selected: List<Long>,
+    unlocked: Boolean,
 ) {
     val c = LocalIos.current
     LazyVerticalGrid(
@@ -575,6 +669,7 @@ private fun GalleryGrid(
         }
         items(notes, key = { it.id }) { n ->
             val sel = selecting && n.id in selected
+            val concealed = n.locked && !unlocked
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.pressScale(scale = 0.96f) { onOpen(n) }) {
                 Box(
                     Modifier
@@ -584,7 +679,17 @@ private fun GalleryGrid(
                         .background(c.card)
                         .border(if (sel) 3.dp else 0.5.dp, if (sel) c.tint else c.separator, RoundedCornerShape(14.dp))
                 ) {
-                    if (n.thumb != null) {
+                    if (concealed) {
+                        Column(
+                            Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Ic.Lock, c.tint, 30.dp)
+                            Spacer(Modifier.height(6.dp))
+                            T("已锁定", size = 12.sp, color = c.secondary)
+                        }
+                    } else if (n.thumb != null) {
                         Thumb(n.thumb, Modifier.fillMaxSize(), reqWidth = 600)
                     } else {
                         Column(Modifier.padding(12.dp)) {
@@ -596,7 +701,7 @@ private fun GalleryGrid(
                     if (n.pinned) Icon(Ic.PinFill, c.tint, 16.dp, Modifier.align(Alignment.TopEnd).padding(6.dp))
                 }
                 Spacer(Modifier.height(8.dp))
-                T(n.title.ifEmpty { "新备忘录" }, size = 13.sp, weight = FontWeight.SemiBold, maxLines = 1, align = TextAlign.Center)
+                T(if (concealed) "隐私备忘录" else n.title.ifEmpty { "新备忘录" }, size = 13.sp, weight = FontWeight.SemiBold, maxLines = 1, align = TextAlign.Center)
                 T(Dates.rowLabel(if (sort == SortOrder.CREATED) n.created else n.modified), size = 12.sp, color = c.secondary, maxLines = 1)
             }
         }
@@ -644,6 +749,7 @@ fun MoveSheet(currentFolder: Long?, onDismiss: () -> Unit, onPick: (Long) -> Uni
 
 suspend fun shareNote(context: Context, id: Long) {
     val rec = NotesApp.instance.repo.load(id) ?: return
+    if (rec.locked && !PrivacyLock.unlocked) return
     val text = DocSpannable.toShareText(DocCodec.decode(rec.body))
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
@@ -652,5 +758,6 @@ suspend fun shareNote(context: Context, id: Long) {
     runCatching {
         context.startActivity(Intent.createChooser(send, "共享备忘录").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+    Unit
 }
 

@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import com.memo.notes.security.PrivacyLock
 import com.memo.notes.ui.NavHost
 import com.memo.notes.ui.Navigator
 import com.memo.notes.ui.Route
@@ -50,5 +51,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        PrivacyLock.onAppResume()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        PrivacyLock.onAppStop()
     }
 }

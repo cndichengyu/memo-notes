@@ -9,7 +9,12 @@ import android.graphics.fonts.FontStyle
 import android.graphics.fonts.SystemFonts
 import android.os.Build
 import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontWeight
+import com.memo.notes.NotesApp
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -17,8 +22,9 @@ import androidx.compose.ui.text.font.FontFamily as ComposeFontFamily
 
 /**
  * 应用字体：表情 → 拉丁文 → 中文 → 系统字体，依次回退。
+ * 支持在设置中实时切换为系统自带字体或系统自带表情。
  *
- * * 表情：微软 Fluent Emoji 3D（MIT 许可），自建 CBDT 位图字体，见 tools/emoji。
+ * * 表情：微软 Fluent Emoji Color（MIT 许可），由矢量 SVG 渲染并打包成 CBDT 位图字体，见 tools/emoji。
  *   cmap 只收录默认显示为表情的字符，©、♥、数字等只在后跟 U+FE0F 时才被接管，普通文字不受影响。
  * * 拉丁文、数字：Inter 可变字体（SIL OFL 1.1），最接近苹果 SF 的开源字体。
  * * 中文：HarmonyOS Sans SC 常规 + 半粗（华为，免费随软件分发，不得修改字体文件，需在应用内注明）。
@@ -30,6 +36,8 @@ import androidx.compose.ui.text.font.FontFamily as ComposeFontFamily
  * 更老的系统用系统字体。
  */
 object AppFonts {
+    private const val PREF_SYSTEM_FONT = "use_system_font"
+    private const val PREF_SYSTEM_EMOJI = "use_system_emoji"
     private const val EMOJI = "emoji/MemoEmoji.ttf"
     private const val INTER = "fonts/InterVariable.ttf"
     private const val INTER_ITALIC = "fonts/InterVariable-Italic.ttf"
@@ -43,10 +51,28 @@ object AppFonts {
     private var inited = false
     private val cache = HashMap<Int, Typeface>()
 
+    /** 是否改用系统自带文字字体（实时驱动界面与编辑器刷新） */
+    var useSystemFont by mutableStateOf(false)
+        private set
+
+    /** 是否改用系统自带表情字体 */
+    var useSystemEmoji by mutableStateOf(false)
+        private set
+
+    /** 每次切换字体/表情偏好时递增，供 Compose 与编辑器订阅刷新 */
+    var configVersion by mutableIntStateOf(0)
+        private set
+
+    /** 当前设备是否支持内置字体（Android 10+） */
+    val supportsCustomFonts: Boolean get() = Build.VERSION.SDK_INT >= 29
+
     @Synchronized
     fun init(context: Context) {
         if (inited) return
         inited = true
+        val prefs = context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        useSystemFont = prefs.getBoolean(PREF_SYSTEM_FONT, false)
+        useSystemEmoji = prefs.getBoolean(PREF_SYSTEM_EMOJI, false)
         if (Build.VERSION.SDK_INT < 29) return
         val am = context.applicationContext.assets
         emoji = load("表情") { FontFamily.Builder(Font.Builder(map(am, EMOJI)).build()).build() }
@@ -99,11 +125,35 @@ object AppFonts {
             .setSlant(if (italic) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT)
             .build()
 
-    /** 表情字体是否可用（多人表情回退逻辑要用） */
-    val emojiAvailable: Boolean get() = emoji != null
+    fun updateSystemFont(enabled: Boolean) {
+        if (useSystemFont == enabled) return
+        useSystemFont = enabled
+        NotesApp.instance.prefs.edit().putBoolean(PREF_SYSTEM_FONT, enabled).apply()
+        invalidateCaches()
+    }
 
-    /** 是否有任何自带字体可用 */
-    val available: Boolean get() = emoji != null || latin != null || cjk != null
+    fun updateSystemEmoji(enabled: Boolean) {
+        if (useSystemEmoji == enabled) return
+        useSystemEmoji = enabled
+        NotesApp.instance.prefs.edit().putBoolean(PREF_SYSTEM_EMOJI, enabled).apply()
+        invalidateCaches()
+    }
+
+    private fun invalidateCaches() {
+        synchronized(this) { cache.clear() }
+        AppComposeFonts.clearCache()
+        EmojiFallback.clearCache()
+        configVersion++
+    }
+
+    /** 表情字体是否处于启用状态（多人表情回退逻辑要用） */
+    val emojiAvailable: Boolean get() = !useSystemEmoji && emoji != null
+
+    /** 内置文字字体是否处于启用状态 */
+    val bundledTextActive: Boolean get() = !useSystemFont && (latin != null || cjk != null)
+
+    /** 是否有任何自带字体处于启用状态 */
+    val available: Boolean get() = emojiAvailable || bundledTextActive
 
     /** 应用字体；weight 100..900。mono 时拉丁文换成系统等宽字体 */
     @Synchronized
@@ -111,7 +161,14 @@ object AppFonts {
         val w = weight.coerceIn(100, 900)
         val key = (w shl 2) or (if (italic) 1 else 0) or (if (mono) 2 else 0)
         cache[key]?.let { return it }
-        val families = if (mono) listOfNotNull(emoji, this.mono, cjk) else listOfNotNull(emoji, latin, cjk)
+        val activeEmoji = if (useSystemEmoji) null else emoji
+        val activeLatin = if (useSystemFont) null else latin
+        val activeCjk = if (useSystemFont) null else cjk
+        val families = if (mono) {
+            listOfNotNull(activeEmoji, if (activeEmoji != null || activeCjk != null) this.mono else null, activeCjk)
+        } else {
+            listOfNotNull(activeEmoji, activeLatin, activeCjk)
+        }
         val tf = if (families.isNotEmpty() && Build.VERSION.SDK_INT >= 29) {
             val b = Typeface.CustomFallbackBuilder(families[0])
             for (i in 1 until families.size) b.addCustomFallback(families[i])
@@ -135,9 +192,17 @@ object AppFonts {
 object AppComposeFonts {
     private val cache = HashMap<Int, ComposeFontFamily>()
 
-    /** 自带字体都不可用时返回 null，调用方照常用系统默认字体 */
+    @Synchronized
+    internal fun clearCache() {
+        cache.clear()
+    }
+
+    /** 自带字体都未启用时返回 null，调用方照常用系统默认字体 */
     @Synchronized
     fun family(weight: FontWeight?, italic: Boolean = false): ComposeFontFamily? {
+        // 读取 configVersion，让调用此函数的 Composable 在切换字体/表情后自动重组
+        @Suppress("UNUSED_VARIABLE")
+        val ver = AppFonts.configVersion
         if (!AppFonts.available) return null
         val w = (weight ?: FontWeight.Normal).weight
         val key = (w shl 1) or (if (italic) 1 else 0)
@@ -151,9 +216,18 @@ object AppComposeFonts {
  * 若系统表情能画成一个整体，就让它们改用系统字体。只检查含 ZWJ 或肤色修饰符的字素，开销很小。
  */
 object EmojiFallback {
-    private val ours by lazy { android.graphics.Paint().apply { typeface = AppFonts.typeface() } }
+    private var ours: android.graphics.Paint? = null
     private val system by lazy { android.graphics.Paint().apply { typeface = Typeface.DEFAULT } }
     private val cache = HashMap<String, Boolean>()
+
+    @Synchronized
+    internal fun clearCache() {
+        ours = null
+        cache.clear()
+    }
+
+    private fun oursPaint(): android.graphics.Paint =
+        ours ?: android.graphics.Paint().apply { typeface = AppFonts.typeface() }.also { ours = it }
 
     /** 是否含 ZWJ 或肤色修饰符（U+1F3FB..1F3FF，UTF-16 为 D83C DFFB..DFFF） */
     fun hasCandidate(s: CharSequence, start: Int = 0, end: Int = s.length): Boolean {
@@ -167,7 +241,7 @@ object EmojiFallback {
 
     @Synchronized
     fun needsSystem(cluster: String): Boolean = cache.getOrPut(cluster) {
-        !ours.hasGlyph(cluster) && system.hasGlyph(cluster)
+        !oursPaint().hasGlyph(cluster) && system.hasGlyph(cluster)
     }
 
     /** 逐个字素找出需要系统字体的表情序列，回调 (起点, 终点) */

@@ -52,7 +52,7 @@ class NotesRepository(context: Context) {
 
     private fun queryFolders(): FoldersState {
         val counts = HashMap<Long, Int>()
-        db.rawQuery("SELECT folder_id, COUNT(*) FROM notes WHERE deleted IS NULL GROUP BY folder_id", null).use {
+        db.rawQuery("SELECT folder_id, COUNT(*) FROM notes WHERE deleted IS NULL AND locked = 0 GROUP BY folder_id", null).use {
             while (it.moveToNext()) counts[it.getLong(0)] = it.getInt(1)
         }
         val list = ArrayList<Folder>()
@@ -62,26 +62,38 @@ class NotesRepository(context: Context) {
                 list += Folder(id, it.getString(1), counts[id] ?: 0)
             }
         }
+        val locked = db.rawQuery("SELECT COUNT(*) FROM notes WHERE deleted IS NULL AND locked != 0", null).use {
+            if (it.moveToFirst()) it.getInt(0) else 0
+        }
         val trash = db.rawQuery("SELECT COUNT(*) FROM notes WHERE deleted IS NOT NULL", null).use {
             if (it.moveToFirst()) it.getInt(0) else 0
         }
-        return FoldersState(list, list.sumOf { it.count }, trash)
+        return FoldersState(list, list.sumOf { it.count }, locked, trash)
     }
 
     private fun queryNotes(ref: FolderRef, sort: SortOrder, query: String?): List<NoteSummary> {
         val where = StringBuilder()
         val args = ArrayList<String>()
         when (ref) {
-            FolderRef.All -> where.append("n.deleted IS NULL")
+            FolderRef.All -> where.append("n.deleted IS NULL AND n.locked = 0")
+            FolderRef.Locked -> where.append("n.deleted IS NULL AND n.locked != 0")
             FolderRef.Trash -> where.append("n.deleted IS NOT NULL")
             is FolderRef.Id -> {
-                where.append("n.deleted IS NULL AND n.folder_id = ?")
+                where.append("n.deleted IS NULL AND n.locked = 0 AND n.folder_id = ?")
                 args += ref.id.toString()
             }
         }
         if (!query.isNullOrBlank()) {
+            // 未解锁隐私笔记时，不允许在回收站或隐私库中通过搜索反推锁定内容
+            if (ref == FolderRef.Locked && !com.memo.notes.security.PrivacyLock.unlocked) {
+                return emptyList()
+            }
             val q = "%" + query.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            where.append(" AND (n.title LIKE ? ESCAPE '\\' OR n.plain LIKE ? ESCAPE '\\')")
+            if (ref == FolderRef.Trash && !com.memo.notes.security.PrivacyLock.unlocked) {
+                where.append(" AND n.locked = 0 AND (n.title LIKE ? ESCAPE '\\' OR n.plain LIKE ? ESCAPE '\\')")
+            } else {
+                where.append(" AND (n.title LIKE ? ESCAPE '\\' OR n.plain LIKE ? ESCAPE '\\')")
+            }
             args += q
             args += q
         }
@@ -91,7 +103,7 @@ class NotesRepository(context: Context) {
             sort == SortOrder.CREATED -> "n.pinned DESC, n.created DESC"
             else -> "n.pinned DESC, n.title COLLATE NOCASE ASC"
         }
-        val sql = """SELECT n.id, n.folder_id, n.title, n.snippet, n.created, n.modified, n.pinned, n.thumb, n.deleted, f.name
+        val sql = """SELECT n.id, n.folder_id, n.title, n.snippet, n.created, n.modified, n.pinned, n.thumb, n.deleted, f.name, n.locked
             FROM notes n LEFT JOIN folders f ON f.id = n.folder_id
             WHERE $where ORDER BY $order"""
         val out = ArrayList<NoteSummary>()
@@ -112,13 +124,14 @@ class NotesRepository(context: Context) {
         thumb = getStringOrNull(7),
         deleted = if (isNull(8)) null else getLong(8),
         folderName = getStringOrNull(9),
+        locked = getInt(10) != 0,
     )
 
     private fun Cursor.getStringOrNull(i: Int): String? = if (isNull(i)) null else getString(i)
 
     suspend fun load(id: Long): NoteRecord? = withContext(Dispatchers.IO) {
         db.rawQuery(
-            "SELECT id, folder_id, body, created, modified, pinned, deleted FROM notes WHERE id = ?",
+            "SELECT id, folder_id, body, created, modified, pinned, deleted, locked FROM notes WHERE id = ?",
             arrayOf(id.toString())
         ).use { c ->
             if (!c.moveToFirst()) null
@@ -130,6 +143,7 @@ class NotesRepository(context: Context) {
                 modified = c.getLong(4),
                 pinned = c.getInt(5) != 0,
                 deleted = if (c.isNull(6)) null else c.getLong(6),
+                locked = c.getInt(7) != 0,
             )
         }
     }
@@ -137,7 +151,14 @@ class NotesRepository(context: Context) {
     // ---------------------------------------------------------------- 写入
 
     /** 保存（不存在则新建），返回 note id */
-    suspend fun save(id: Long?, folderId: Long, doc: NoteDoc, body: ByteArray, touch: Boolean): Long =
+    suspend fun save(
+        id: Long?,
+        folderId: Long,
+        doc: NoteDoc,
+        body: ByteArray,
+        touch: Boolean,
+        locked: Boolean = false,
+    ): Long =
         withContext(Dispatchers.IO) {
             val sum = doc.summary()
             val images = doc.attachments.filterIsInstance<ImageAttachment>()
@@ -158,6 +179,7 @@ class NotesRepository(context: Context) {
                     cv.put("folder_id", folderId)
                     cv.put("created", now)
                     cv.put("modified", now)
+                    cv.put("locked", if (locked) 1 else 0)
                     database.insert("notes", null, cv)
                 } else {
                     database.update("notes", cv, "id = ?", arrayOf(id.toString()))
@@ -180,6 +202,8 @@ class NotesRepository(context: Context) {
         }
 
     suspend fun setPinned(id: Long, pinned: Boolean) = update(id) { put("pinned", if (pinned) 1 else 0) }
+
+    suspend fun setLocked(id: Long, locked: Boolean) = update(id) { put("locked", if (locked) 1 else 0) }
 
     suspend fun move(id: Long, folderId: Long) = update(id) { put("folder_id", folderId) }
 
@@ -229,13 +253,17 @@ class NotesRepository(context: Context) {
         bump()
     }
 
-    /** 删除文件夹：其中的备忘录移到“最近删除” */
+    /** 删除文件夹：未锁定的备忘录移到“最近删除”；已锁定的隐私笔记改挂到默认文件夹而不误删 */
     suspend fun deleteFolder(id: Long) = withContext(Dispatchers.IO) {
         if (id == NotesDb.DEFAULT_FOLDER_ID) return@withContext
         db.beginTransaction()
         try {
             db.execSQL(
-                "UPDATE notes SET deleted = ? WHERE folder_id = ? AND deleted IS NULL",
+                "UPDATE notes SET folder_id = ${NotesDb.DEFAULT_FOLDER_ID} WHERE folder_id = ? AND locked != 0 AND deleted IS NULL",
+                arrayOf<Any>(id)
+            )
+            db.execSQL(
+                "UPDATE notes SET deleted = ? WHERE folder_id = ? AND locked = 0 AND deleted IS NULL",
                 arrayOf<Any>(System.currentTimeMillis(), id)
             )
             db.delete("folders", "id = ?", arrayOf(id.toString()))

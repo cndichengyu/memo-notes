@@ -1,5 +1,5 @@
 """
-把微软 Fluent Emoji 3D（MIT 许可）的 PNG 打包成 CBDT/CBLC 彩色位图字体，供安卓端做表情回退字体。
+把微软 Fluent Emoji Color（MIT 许可）的矢量 SVG 渲染并打包成 CBDT/CBLC 彩色位图字体，供安卓端做表情回退字体。
 
 用法（建议在移动硬盘上的虚拟环境里跑，见 tools/emoji/README.md）：
   python -I build_emoji_font.py <fluentui-emoji/assets> <工作目录> <输出.ttf>
@@ -10,8 +10,9 @@
   * cmap(格式 14)：默认按文字显示的字符（©、♥、数字……）只有后面跟 U+FE0F 才映射到表情，
     普通文字不受影响。
   * GSUB ccmp 连字：肤色、ZWJ 组合、键帽等多码位序列。
-  * CBDT/CBLC：一个 63ppem 的位图层级，72×72 PNG（pngquant 压缩）。
+  * CBDT/CBLC：一个 84ppem 的位图层级，96×96 PNG（由 Color SVG 渲染，pngquant 压缩）。
 """
+import io
 import json
 import os
 import struct
@@ -19,6 +20,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
+import resvg_py
 from PIL import Image, ImageDraw
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.fontBuilder import FontBuilder
@@ -27,11 +29,11 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables.DefaultTable import DefaultTable
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SIZE = 72            # 位图边长（像素）
-PPEM = 63            # 位图对应的字号：表情宽 72/63 ≈ 1.14em，比汉字略大，接近 iOS 观感
+SIZE = 96            # 位图边长（像素），高清屏幕标题与正文均保持锐利
+PPEM = 84            # 位图对应的字号：表情宽 96/84 ≈ 1.14em，比汉字略大，接近 iOS 观感
 SIDE = 1             # 左右各留 1px
 ADV_PX = SIZE + 2 * SIDE
-BEARING_Y = 59       # 位图顶部在基线上方 59px（≈0.94em），中心约 0.36em，与汉字视觉中心对齐
+BEARING_Y = 79       # 位图顶部在基线上方 79px（≈0.94em），中心约 0.37em，与汉字视觉中心对齐
 UPEM = 2048
 ASC, DESC = 1900, -500   # 与 Roboto 一致，避免改变行高
 
@@ -43,7 +45,7 @@ HAIR = (0x1F9B0, 0x1F9B1, 0x1F9B2, 0x1F9B3)
 
 
 def collect(root):
-    """返回 [(码位元组(含 FE0F), png 路径)]"""
+    """返回 [(码位元组(含 FE0F), svg 路径)]"""
     out = []
     for name in sorted(os.listdir(root)):
         d = os.path.join(root, name)
@@ -56,12 +58,12 @@ def collect(root):
             parts = s.split()
             if tones:
                 tone = next((TONES[c] for c in parts if c in TONES), "Default")
-                sub = os.path.join(d, tone, "3D")
+                sub = os.path.join(d, tone, "Color")
             else:
-                sub = os.path.join(d, "3D")
-            files = sorted(f for f in os.listdir(sub) if f.endswith(".png"))
+                sub = os.path.join(d, "Color")
+            files = sorted(f for f in os.listdir(sub) if f.endswith(".svg"))
             if len(files) != 1:
-                raise SystemExit(f"{sub}: 期望 1 个 png，实际 {files}")
+                raise SystemExit(f"{sub}: 期望 1 个 svg，实际 {files}")
             out.append((tuple(int(c, 16) for c in parts), os.path.join(sub, files[0])))
     return out
 
@@ -84,7 +86,19 @@ def make_bitmap(task):
     src, dst = task
     if src is None:
         return dst
-    Image.open(src).convert("RGBA").resize((SIZE, SIZE), Image.LANCZOS).save(dst, optimize=True)
+    if src.endswith(".svg"):
+        png_bytes = resvg_py.svg_to_bytes(svg_path=src, width=SIZE, height=SIZE)
+        img = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+        if img.size != (SIZE, SIZE):
+            canvas = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+            img.thumbnail((SIZE, SIZE), Image.LANCZOS)
+            canvas.paste(img, ((SIZE - img.width) // 2, (SIZE - img.height) // 2), img)
+            canvas.save(dst, optimize=True)
+        else:
+            with open(dst, "wb") as f:
+                f.write(png_bytes)
+    else:
+        Image.open(src).convert("RGBA").resize((SIZE, SIZE), Image.LANCZOS).save(dst, optimize=True)
     return dst
 
 
@@ -95,10 +109,10 @@ def tone_swatch(cp, dst):
 
 
 def quantize(paths):
-    """pngquant 有损压缩（质量 80-98），压不动的保持原样"""
+    """pngquant 有损压缩（质量 65-88，视觉接近无损且体积减小约 30%），压不动的保持原样"""
     chunk = 200
     def run(batch):
-        subprocess.run(["pngquant", "--quality=80-98", "--speed=1", "--strip", "--force", "--ext", ".png", "--skip-if-larger"] + batch, check=False)
+        subprocess.run(["pngquant", "--quality=65-88", "--speed=1", "--strip", "--force", "--ext", ".png", "--skip-if-larger"] + batch, check=False)
     with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as ex:
         list(ex.map(run, [paths[i:i + chunk] for i in range(0, len(paths), chunk)]))
 
@@ -137,7 +151,7 @@ def build_cbdt_cblc(first_gid, pngs):
 
 def main():
     root, work, out = sys.argv[1], sys.argv[2], sys.argv[3]
-    bmp_dir = os.path.join(work, f"bmp{SIZE}")
+    bmp_dir = os.path.join(work, f"color_bmp{SIZE}_q88")
     os.makedirs(bmp_dir, exist_ok=True)
 
     entries = collect(root)

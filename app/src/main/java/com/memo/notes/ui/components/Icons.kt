@@ -349,4 +349,78 @@ object Ic {
         moveTo(8.8f, 9.7f); lineTo(14.8f, 15.7f)
         moveTo(11f, 19.5f); lineTo(20.5f, 19.5f)
     }
+
+    val Lock = icon("lock", 1.8f) {
+        moveTo(6.5f, 10.5f)
+        lineTo(17.5f, 10.5f)
+        arcTo(2f, 2f, 0f, false, true, 19.5f, 12.5f)
+        lineTo(19.5f, 18.5f)
+        arcTo(2f, 2f, 0f, false, true, 17.5f, 20.5f)
+        lineTo(6.5f, 20.5f)
+        arcTo(2f, 2f, 0f, false, true, 4.5f, 18.5f)
+        lineTo(4.5f, 12.5f)
+        arcTo(2f, 2f, 0f, false, true, 6.5f, 10.5f)
+        close()
+        moveTo(8f, 10.5f)
+        lineTo(8f, 7.5f)
+        arcTo(4f, 4f, 0f, false, true, 16f, 7.5f)
+        lineTo(16f, 10.5f)
+        moveTo(12f, 14.2f)
+        lineTo(12f, 16.8f)
+    }
+
+    val Unlock = icon("unlock", 1.8f) {
+        moveTo(6.5f, 10.5f)
+        lineTo(17.5f, 10.5f)
+        arcTo(2f, 2f, 0f, false, true, 19.5f, 12.5f)
+        lineTo(19.5f, 18.5f)
+        arcTo(2f, 2f, 0f, false, true, 17.5f, 20.5f)
+        lineTo(6.5f, 20.5f)
+        arcTo(2f, 2f, 0f, false, true, 4.5f, 18.5f)
+        lineTo(4.5f, 12.5f)
+        arcTo(2f, 2f, 0f, false, true, 6.5f, 10.5f)
+        close()
+        moveTo(8f, 10.5f)
+        lineTo(8f, 7.5f)
+        arcTo(4f, 4f, 0f, false, true, 15.6f, 5.8f)
+        moveTo(12f, 14.2f)
+        lineTo(12f, 16.8f)
+    }
+
+    val Settings = icon("settings", 1.8f) {
+        moveTo(4f, 7f); lineTo(9f, 7f)
+        circle(11.5f, 7f, 2.3f)
+        moveTo(14f, 7f); lineTo(20f, 7f)
+        moveTo(4f, 17f); lineTo(12f, 17f)
+        circle(14.5f, 17f, 2.3f)
+        moveTo(17f, 17f); lineTo(20f, 17f)
+    }
+
+    val ShieldLock = icon("shieldLock", 1.8f) {
+        moveTo(12f, 3.2f)
+        lineTo(19.5f, 6.2f)
+        lineTo(19.5f, 12f)
+        arcTo(8.5f, 8.5f, 0f, false, true, 12f, 20.8f)
+        arcTo(8.5f, 8.5f, 0f, false, true, 4.5f, 12f)
+        lineTo(4.5f, 6.2f)
+        close()
+        moveTo(9.2f, 12.2f); lineTo(11.1f, 14.1f); lineTo(15.2f, 10f)
+    }
+
+    val Eye = icon("eye", 1.8f) {
+        moveTo(2.8f, 12f)
+        arcTo(10.5f, 8.5f, 0f, false, true, 21.2f, 12f)
+        arcTo(10.5f, 8.5f, 0f, false, true, 2.8f, 12f)
+        close()
+        circle(12f, 12f, 2.8f)
+    }
+
+    val EyeOff = icon("eyeOff", 1.8f) {
+        moveTo(3.5f, 3.5f); lineTo(20.5f, 20.5f)
+        moveTo(9.8f, 9.8f); arcTo(3f, 3f, 0f, false, false, 14.2f, 14.2f)
+        moveTo(6.2f, 6.5f); arcTo(10.5f, 8.5f, 0f, false, false, 2.8f, 12f)
+        arcTo(10.5f, 8.5f, 0f, false, false, 17.5f, 17.6f)
+        moveTo(10.2f, 5.2f); arcTo(10.5f, 8.5f, 0f, false, true, 21.2f, 12f)
+        arcTo(10.5f, 8.5f, 0f, false, true, 19.6f, 14.8f)
+    }
 }

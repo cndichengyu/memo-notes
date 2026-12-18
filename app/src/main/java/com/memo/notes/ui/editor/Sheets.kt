@@ -192,7 +192,10 @@ fun TableEditor(initial: List<List<String>>, onDismiss: () -> Unit, onSave: (Lis
                 }
             }
             Row(
-                Modifier.fillMaxWidth().padding(16.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 GlassPill("添加行") { rows.add(List(cols) { "" }) }
