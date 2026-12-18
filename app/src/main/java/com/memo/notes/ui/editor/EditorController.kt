@@ -4,6 +4,8 @@ import android.content.Context
 import android.view.inputmethod.InputMethodManager
 import android.widget.TextView
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.widget.NestedScrollView
@@ -59,6 +61,8 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
     var deleted by mutableStateOf(false)
     var focused by mutableStateOf(false)
     var scrolled by mutableStateOf(false)
+    var scrollY by mutableIntStateOf(0)
+    var drawVersion by mutableLongStateOf(0L)
     var imageToShow by mutableStateOf<String?>(null)
     var tableEdit by mutableStateOf<Pair<Int, List<List<String>>>?>(null)
     var linkToOpen by mutableStateOf<String?>(null)
@@ -79,6 +83,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
         view.listener = this
         view.setOnFocusChangeListener { _, has -> focused = has }
         scrollView.setOnScrollChangeListener(NestedScrollView.OnScrollChangeListener { _, _, y, _, _ ->
+            if (scrollY != y) scrollY = y
             val s = y > 8
             if (s != scrolled) scrolled = s
         })
@@ -106,6 +111,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
             docBound = true
         }
         loaded = true
+        drawVersion++
     }
 
     /** 隐私笔记完成解锁后，按需从数据库载入正文（与落盘队列串行，避免读到旧数据） */
@@ -120,6 +126,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
             editor?.setDoc(doc)
             editor?.readOnly = deleted
             docBound = true
+            drawVersion++
         }
     }
 
@@ -140,6 +147,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
         editor?.applyTheme(theme)
         header?.setTextColor(theme.secondaryColor)
         header?.typeface = theme.regular
+        drawVersion++
     }
 
     private fun updateHeader() {
@@ -151,6 +159,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
     override fun onContentChanged() {
         if (!loaded || !docBound || closed) return
         editGen++
+        drawVersion++
         saveJob?.cancel()
         saveJob = main.launch {
             delay(600)

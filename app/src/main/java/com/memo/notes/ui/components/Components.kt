@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -62,17 +64,21 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
@@ -178,11 +184,14 @@ fun GlassCircle(
     Box(
         modifier
             .size(size)
-            .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.18f))
-            .clip(CircleShape)
-            .background(c.glass)
-            .border(0.5.dp, c.glassBorder, CircleShape)
-            .pressScale(enabled, onClick = onClick),
+            .liquidGlassSurface(
+                shape = CircleShape,
+                frostStrength = 0.22f,
+                blurRadiusDp = 2.4f,
+                clickable = true,
+                enabled = enabled,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, if (enabled) tint else c.tertiary, iconSize)
@@ -196,10 +205,13 @@ fun TintCircle(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 46.d
     Box(
         modifier
             .size(size)
-            .shadow(10.dp, CircleShape, ambientColor = c.tint.copy(alpha = 0.3f), spotColor = c.tint.copy(alpha = 0.4f))
-            .clip(CircleShape)
-            .background(c.tint)
-            .pressScale(onClick = onClick),
+            .liquidGlassSurface(
+                shape = CircleShape,
+                tintColor = c.tint,
+                blurRadiusDp = 2.0f,
+                clickable = true,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, c.onTint, 22.dp)
@@ -208,15 +220,16 @@ fun TintCircle(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 46.d
 
 @Composable
 fun GlassPill(text: String, modifier: Modifier = Modifier, bold: Boolean = false, onClick: () -> Unit) {
-    val c = LocalIos.current
     Box(
         modifier
             .height(46.dp)
-            .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.18f))
-            .clip(CircleShape)
-            .background(c.glass)
-            .border(0.5.dp, c.glassBorder, CircleShape)
-            .pressScale(onClick = onClick)
+            .liquidGlassSurface(
+                shape = CircleShape,
+                frostStrength = 0.24f,
+                blurRadiusDp = 2.6f,
+                clickable = true,
+                onClick = onClick,
+            )
             .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -226,44 +239,151 @@ fun GlassPill(text: String, modifier: Modifier = Modifier, bold: Boolean = false
 
 @Composable
 fun GlassCapsule(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    val c = LocalIos.current
-    Row(
-        modifier
-            .height(46.dp)
-            .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.18f))
-            .clip(CircleShape)
-            .background(c.glass)
-            .border(0.5.dp, c.glassBorder, CircleShape)
-            .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
+    val group = remember { GlassGroupState() }
+    CompositionLocalProvider(LocalGlassGroup provides group) {
+        Row(
+            modifier
+                .height(46.dp)
+                .liquidGlassSurface(
+                    shape = CircleShape,
+                    frostStrength = 0.22f,
+                    blurRadiusDp = 2.4f,
+                    enableGelPull = true,
+                    groupState = group,
+                )
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
 }
 
 @Composable
 fun CapsuleButton(icon: ImageVector, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
     val c = LocalIos.current
+    val lg = LiquidGlass.enabled
+    val group = LocalGlassGroup.current
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    var originInRoot by remember { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(src, group, enabled, lg) {
+        if (!lg || group == null) return@LaunchedEffect
+        src.interactions.collect { inter ->
+            when (inter) {
+                is PressInteraction.Press -> if (enabled) {
+                    group.touchInRoot = originInRoot + inter.pressPosition
+                    group.pressed = true
+                    group.pulseTick++
+                }
+                is PressInteraction.Release, is PressInteraction.Cancel -> {
+                    group.pressed = false
+                }
+            }
+        }
+    }
+
+    val iconScale by animateFloatAsState(
+        targetValue = when {
+            !enabled || !pressed -> 1f
+            lg -> 1.08f
+            else -> 0.9f
+        },
+        animationSpec = if (lg) spring(dampingRatio = 0.52f, stiffness = 500f) else spring(stiffness = 1200f),
+        label = "capBtn",
+    )
+
     Box(
         Modifier
             .size(width = 46.dp, height = 46.dp)
-            .pressScale(enabled, onClick = onClick),
+            .onGloballyPositioned { originInRoot = it.positionOnScreen() }
+            .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, if (!enabled) c.tertiary else if (active) c.tint else c.label, 22.dp)
+        if (lg && enabled && (pressed || active)) {
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            active -> c.tint.copy(alpha = if (c.dark) 0.24f else 0.16f)
+                            c.dark -> Color.White.copy(alpha = 0.14f)
+                            else -> Color.Black.copy(alpha = 0.06f)
+                        }
+                    )
+            )
+        }
+        Icon(
+            icon,
+            if (!enabled) c.tertiary else if (active) c.tint else c.label,
+            22.dp,
+            Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale },
+        )
     }
 }
 
 @Composable
-fun CapsuleTextButton(text: String, onClick: () -> Unit) {
+fun CapsuleTextButton(text: String, active: Boolean = false, onClick: () -> Unit) {
+    val c = LocalIos.current
+    val lg = LiquidGlass.enabled
+    val group = LocalGlassGroup.current
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    var originInRoot by remember { mutableStateOf(Offset.Zero) }
+
+    LaunchedEffect(src, group, lg) {
+        if (!lg || group == null) return@LaunchedEffect
+        src.interactions.collect { inter ->
+            when (inter) {
+                is PressInteraction.Press -> {
+                    group.touchInRoot = originInRoot + inter.pressPosition
+                    group.pressed = true
+                    group.pulseTick++
+                }
+                is PressInteraction.Release, is PressInteraction.Cancel -> {
+                    group.pressed = false
+                }
+            }
+        }
+    }
+
+    val textScale by animateFloatAsState(
+        targetValue = if (!pressed) 1f else if (lg) 1.07f else 0.9f,
+        animationSpec = if (lg) spring(dampingRatio = 0.52f, stiffness = 500f) else spring(stiffness = 1200f),
+        label = "capTxt",
+    )
+
     Box(
         Modifier
             .height(46.dp)
             .widthIn(min = 46.dp)
-            .pressScale(onClick = onClick)
+            .onGloballyPositioned { originInRoot = it.positionOnScreen() }
+            .clickable(interactionSource = src, indication = null, onClick = onClick)
             .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        T(text, size = 19.sp, weight = FontWeight.Medium)
+        if ((lg && (pressed || active)) || (!lg && active)) {
+            Box(
+                Modifier
+                    .size(width = 40.dp, height = 38.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            active -> c.tint.copy(alpha = if (c.dark) 0.24f else 0.18f)
+                            c.dark -> Color.White.copy(alpha = 0.14f)
+                            else -> Color.Black.copy(alpha = 0.06f)
+                        }
+                    )
+            )
+        }
+        T(
+            text,
+            size = 19.sp,
+            weight = FontWeight.Medium,
+            color = if (active) c.tint else c.label,
+            modifier = Modifier.graphicsLayer { scaleX = textScale; scaleY = textScale },
+        )
     }
 }
 
@@ -460,41 +580,108 @@ class MenuItem(
     val onClick: () -> Unit,
 )
 
-/** 菜单内容卡片（供弹窗与窗内浮层共用） */
+/** 菜单内容卡片（供弹窗与窗内浮层共用）；Liquid Glass 下复现 Apple 按钮锚点液态绽放 + 硬件高斯磨砂 */
 @Composable
-private fun IosMenuCard(items: List<MenuItem?>, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+private fun IosMenuCard(
+    items: List<MenuItem?>,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    transformOrigin: TransformOrigin = TransformOrigin.Center,
+) {
     val c = LocalIos.current
-    val scale = remember { Animatable(0.85f) }
-    LaunchedEffect(Unit) { scale.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 700f)) }
+    val lg = LiquidGlass.enabled
+    val scaleXAnim = remember { Animatable(if (lg) 0.42f else 0.85f) }
+    val scaleYAnim = remember { Animatable(if (lg) 0.30f else 0.85f) }
+    val alphaAnim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (lg) {
+            launch { scaleXAnim.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 460f)) }
+            launch { scaleYAnim.animateTo(1f, spring(dampingRatio = 0.64f, stiffness = 360f)) }
+            alphaAnim.animateTo(1f, tween(140))
+        } else {
+            launch { scaleXAnim.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 700f)) }
+            launch { scaleYAnim.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 700f)) }
+            alphaAnim.animateTo(1f, tween(110))
+        }
+    }
     Column(
         modifier
             .graphicsLayer {
-                scaleX = scale.value; scaleY = scale.value
-                alpha = ((scale.value - 0.85f) / 0.15f).coerceIn(0f, 1f)
+                this.transformOrigin = transformOrigin
+                scaleX = scaleXAnim.value
+                scaleY = scaleYAnim.value
+                alpha = alphaAnim.value
             }
             .width(254.dp)
-            .shadow(24.dp, RoundedCornerShape(22.dp), ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.25f))
-            .clip(RoundedCornerShape(22.dp))
-            .background(c.menuBg)
+            .then(
+                if (lg) {
+                    Modifier.liquidGlassSurface(
+                        shape = RoundedCornerShape(22.dp),
+                        cornerRadius = 22.dp,
+                        frostStrength = 0.50f,
+                        blurRadiusDp = 14.0f,
+                        elevation = 20.dp,
+                        enableGelPull = false,
+                        openFlash = true,
+                    )
+                } else {
+                    Modifier
+                        .shadow(24.dp, RoundedCornerShape(22.dp), ambientColor = Color.Black.copy(alpha = 0.2f), spotColor = Color.Black.copy(alpha = 0.25f))
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(c.menuBg)
+                }
+            )
             .verticalScroll(rememberScrollState())
+            .padding(vertical = if (lg) 4.dp else 0.dp)
     ) {
         items.forEachIndexed { i, item ->
             if (item == null) {
-                Box(Modifier.fillMaxWidth().height(8.dp).background(c.fill))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (lg) 12.dp else 0.dp, vertical = if (lg) 4.dp else 0.dp)
+                        .height(if (lg) 5.dp else 8.dp)
+                        .clip(if (lg) RoundedCornerShape(3.dp) else RoundedCornerShape(0.dp))
+                        .background(
+                            if (lg) {
+                                if (c.dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
+                            } else c.fill
+                        )
+                )
             } else {
-                if (i > 0 && items[i - 1] != null) Box(Modifier.fillMaxWidth().height(0.5.dp).background(c.separator))
+                if (i > 0 && items[i - 1] != null) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (lg) 14.dp else 0.dp)
+                            .height(0.5.dp)
+                            .background(c.separator.copy(alpha = if (lg) 0.65f else 1f))
+                    )
+                }
                 var pressed by remember { mutableStateOf(false) }
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .background(if (pressed) c.pressed else Color.Transparent)
+                        .then(
+                            if (lg) {
+                                Modifier
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (pressed) (if (c.dark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f))
+                                        else Color.Transparent
+                                    )
+                            } else {
+                                Modifier.background(if (pressed) c.pressed else Color.Transparent)
+                            }
+                        )
                         .pointerInput(item) {
                             detectTapGestures(
                                 onPress = { pressed = true; tryAwaitRelease(); pressed = false },
                                 onTap = { onDismiss(); item.onClick() },
                             )
                         }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = if (lg) 12.dp else 16.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.width(22.dp)) {
@@ -510,14 +697,23 @@ private fun IosMenuCard(items: List<MenuItem?>, onDismiss: () -> Unit, modifier:
 
 /** items 中的 null 表示分组粗分隔线 */
 @Composable
-fun IosMenu(anchor: IntOffset, onDismiss: () -> Unit, items: List<MenuItem?>, alignEnd: Boolean = false) {
+fun IosMenu(
+    anchor: IntOffset,
+    onDismiss: () -> Unit,
+    items: List<MenuItem?>,
+    alignEnd: Boolean = false,
+    transformOrigin: TransformOrigin? = null,
+) {
+    var flippedUp by remember { mutableStateOf(false) }
     Popup(
         popupPositionProvider = remember(anchor, alignEnd) {
             object : PopupPositionProvider {
                 override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
                     var px = anchorBounds.left + anchor.x - if (alignEnd) popupContentSize.width else 0
                     var py = anchorBounds.top + anchor.y
-                    if (py + popupContentSize.height > windowSize.height - 40) py = (anchorBounds.top + anchor.y - popupContentSize.height).coerceAtLeast(40)
+                    val flip = py + popupContentSize.height > windowSize.height - 40
+                    flippedUp = flip
+                    if (flip) py = (anchorBounds.top + anchor.y - popupContentSize.height).coerceAtLeast(40)
                     px = px.coerceIn(24, (windowSize.width - popupContentSize.width - 24).coerceAtLeast(24))
                     return IntOffset(px, py)
                 }
@@ -526,7 +722,11 @@ fun IosMenu(anchor: IntOffset, onDismiss: () -> Unit, items: List<MenuItem?>, al
         onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
     ) {
-        IosMenuCard(items = items, onDismiss = onDismiss)
+        val origin = transformOrigin ?: TransformOrigin(
+            pivotFractionX = if (alignEnd) 0.90f else 0.14f,
+            pivotFractionY = if (flippedUp) 0.95f else 0.05f,
+        )
+        IosMenuCard(items = items, onDismiss = onDismiss, transformOrigin = origin)
     }
 }
 
@@ -537,6 +737,7 @@ fun IosMenu(anchor: IntOffset, onDismiss: () -> Unit, items: List<MenuItem?>, al
 fun BoxScope.IosInlineMenu(
     alignment: Alignment,
     modifier: Modifier = Modifier,
+    transformOrigin: TransformOrigin = TransformOrigin.Center,
     onDismiss: () -> Unit,
     items: List<MenuItem?>,
 ) {
@@ -548,6 +749,7 @@ fun BoxScope.IosInlineMenu(
         IosMenuCard(
             items = items,
             onDismiss = onDismiss,
+            transformOrigin = transformOrigin,
             modifier = Modifier
                 .align(alignment)
                 .then(modifier)
@@ -567,13 +769,49 @@ class AlertField(val value: String, val placeholder: String, val onChange: (Stri
 @Composable
 fun IosAlert(title: String, message: String? = null, field: AlertField? = null, buttons: List<AlertButton>, onDismiss: () -> Unit) {
     val c = LocalIos.current
+    val lg = LiquidGlass.enabled
+    val scale = remember { Animatable(if (lg) 0.86f else 1f) }
+    val alpha = remember { Animatable(if (lg) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (lg) {
+            launch { scale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 460f)) }
+            alpha.animateTo(1f, tween(130))
+        }
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val alertShape = RoundedCornerShape(34.dp)
         Column(
             Modifier
                 .width(300.dp)
-                .shadow(30.dp, RoundedCornerShape(34.dp))
-                .clip(RoundedCornerShape(34.dp))
-                .background(if (c.dark) Color(0xFF2C2C2E) else Color(0xFFF9F9F9))
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    this.alpha = alpha.value
+                }
+                .shadow(30.dp, alertShape)
+                .clip(alertShape)
+                .background(
+                    if (lg) {
+                        if (c.dark) Color(0xEB26262A) else Color(0xF2FAFAFC)
+                    } else {
+                        if (c.dark) Color(0xFF2C2C2E) else Color(0xFFF9F9F9)
+                    }
+                )
+                .then(
+                    if (lg) {
+                        Modifier.border(
+                            width = 1.15.dp,
+                            brush = Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (c.dark) 0.36f else 0.92f),
+                                    Color.White.copy(alpha = if (c.dark) 0.06f else 0.24f),
+                                    Color.White.copy(alpha = if (c.dark) 0.24f else 0.72f),
+                                )
+                            ),
+                            shape = alertShape,
+                        )
+                    } else Modifier
+                )
                 .padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -630,12 +868,22 @@ private fun AlertCapsule(b: AlertButton, modifier: Modifier) {
         AlertButton.Kind.Destructive -> c.destructive
         else -> c.label
     }
+    val lg = LiquidGlass.enabled
     Box(
         modifier
             .height(48.dp)
+            .pressScale(b.enabled, if (lg) 1.04f else 0.96f, onClick = b.onClick)
             .clip(CircleShape)
             .background(bg)
-            .pressScale(b.enabled, 0.96f, onClick = b.onClick),
+            .then(
+                if (lg) {
+                    Modifier.border(
+                        0.8.dp,
+                        Color.White.copy(alpha = if (b.kind == AlertButton.Kind.Primary) 0.32f else if (c.dark) 0.14f else 0.60f),
+                        CircleShape,
+                    )
+                } else Modifier
+            ),
         contentAlignment = Alignment.Center,
     ) {
         T(b.text, size = 17.sp, weight = if (b.kind == AlertButton.Kind.Primary) FontWeight.SemiBold else FontWeight.Medium, color = fg)
@@ -646,8 +894,14 @@ private fun AlertCapsule(b: AlertButton, modifier: Modifier) {
 @Composable
 fun IosSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val c = LocalIos.current
+    val lg = LiquidGlass.enabled
     val offset = remember { Animatable(1f) }
-    LaunchedEffect(Unit) { offset.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 500f)) }
+    LaunchedEffect(Unit) {
+        offset.animateTo(
+            0f,
+            if (lg) spring(dampingRatio = 0.84f, stiffness = 440f) else spring(dampingRatio = 0.9f, stiffness = 500f),
+        )
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(
             Modifier
@@ -662,7 +916,21 @@ fun IosSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit)
                     .graphicsLayer { translationY = size.height * offset.value }
                     .clip(sheetShape)
                     .background(if (c.dark) Color(0xFF121214) else c.groupedBg)
-                    .then(if (c.dark) Modifier.border(0.5.dp, c.glassBorder, sheetShape) else Modifier)
+                    .then(
+                        when {
+                            lg -> Modifier.border(
+                                width = 1.dp,
+                                brush = Brush.verticalGradient(
+                                    0f to Color.White.copy(alpha = if (c.dark) 0.32f else 0.88f),
+                                    0.18f to Color.White.copy(alpha = if (c.dark) 0.06f else 0.14f),
+                                    1f to Color.Transparent,
+                                ),
+                                shape = sheetShape,
+                            )
+                            c.dark -> Modifier.border(0.5.dp, c.glassBorder, sheetShape)
+                            else -> Modifier
+                        }
+                    )
                     .pointerInput(Unit) { detectTapGestures { } }
                     .imePadding()
                     .navigationBarsPadding()
@@ -692,10 +960,12 @@ fun BottomSearchBar(
             Modifier
                 .weight(1f)
                 .height(50.dp)
-                .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.18f))
-                .clip(CircleShape)
-                .background(c.glass)
-                .border(0.5.dp, c.glassBorder, CircleShape)
+                .liquidGlassSurface(
+                    shape = CircleShape,
+                    frostStrength = 0.36f,
+                    blurRadiusDp = 5.0f,
+                    enableGelPull = false,
+                )
                 .clickable(remember { MutableInteractionSource() }, null) { fr.requestFocus() }
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,

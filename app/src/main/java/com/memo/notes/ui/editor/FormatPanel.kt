@@ -46,6 +46,7 @@ import com.memo.notes.editor.RichEditText
 import com.memo.notes.ui.components.GlassCircle
 import com.memo.notes.ui.components.Ic
 import com.memo.notes.ui.components.Icon
+import com.memo.notes.ui.components.LiquidGlass
 import com.memo.notes.ui.components.T
 import com.memo.notes.ui.components.pressScale
 import com.memo.notes.ui.theme.LocalIos
@@ -66,12 +67,27 @@ fun FormatPanel(state: FormatState, editor: RichEditText?, height: Dp, onClose: 
     var lastColor by remember { mutableIntStateOf(prefs.getInt("lastColor", 2)) }
     val colors = paletteColors(c.dark)
 
+    val lg = LiquidGlass.enabled
+    val panelShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     Column(
         Modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+            .clip(panelShape)
             .background(c.panelBg)
+            .then(
+                if (lg) {
+                    Modifier.border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = if (c.dark) 0.28f else 0.85f),
+                            0.2f to Color.White.copy(alpha = 0.04f),
+                            1f to Color.Transparent,
+                        ),
+                        shape = panelShape,
+                    )
+                } else Modifier
+            )
             .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
     ) {

@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,7 +46,6 @@ import com.memo.notes.NotesApp
 import com.memo.notes.data.Folder
 import com.memo.notes.data.FolderRef
 import com.memo.notes.data.NotesDb
-import com.memo.notes.editor.AppFonts
 import com.memo.notes.security.PrivacyLock
 import com.memo.notes.ui.LocalIsTop
 import com.memo.notes.ui.Navigator
@@ -65,10 +65,13 @@ import com.memo.notes.ui.components.LargeTitle
 import com.memo.notes.ui.components.MenuItem
 import com.memo.notes.ui.components.PrivacySetupSheet
 import com.memo.notes.ui.components.PrivacyUnlockFlow
+import com.memo.notes.ui.components.ProvideLiquidGlassBackdrop
 import com.memo.notes.ui.components.SectionHeader
 import com.memo.notes.ui.components.SettingsSheet
 import com.memo.notes.ui.components.T
 import com.memo.notes.ui.components.groupShape
+import com.memo.notes.ui.components.liquidGlassBackdrop
+import com.memo.notes.ui.components.rememberLiquidGlassBackdrop
 import com.memo.notes.ui.notes.SearchResults
 import com.memo.notes.ui.theme.LocalIos
 import kotlinx.coroutines.launch
@@ -108,10 +111,22 @@ fun FoldersScreen(nav: Navigator) {
         } else editing = false
     }
 
+    LaunchedEffect(isTop) {
+        if (!isTop) menu = null
+    }
+
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val backdrop = rememberLiquidGlassBackdrop {
+        (listState.firstVisibleItemIndex.toLong() shl 32) xor
+            listState.firstVisibleItemScrollOffset.toLong() xor
+            (if (searching) 1L else 0L) xor
+            (query.length.toLong() shl 20)
+    }
 
+    ProvideLiquidGlassBackdrop(backdrop) {
     Box(Modifier.fillMaxSize().background(c.groupedBg)) {
+        Box(Modifier.fillMaxSize().liquidGlassBackdrop(backdrop, c.groupedBg)) {
         if (searching) {
             SearchResults(query, FolderRef.All, nav, PaddingValues(top = statusTop + 8.dp, bottom = navBottom + 90.dp))
         } else {
@@ -204,13 +219,8 @@ fun FoldersScreen(nav: Navigator) {
                         }
                     }
                 }
-                // HarmonyOS Sans 许可要求在应用内显著注明所用字体
-                item(key = "credits") {
-                    val fontDesc = if (AppFonts.bundledTextActive) "HarmonyOS Sans、Inter" else "系统自带"
-                    val emojiDesc = if (AppFonts.emojiAvailable) "Fluent Emoji" else "系统自带"
-                    T("字体：$fontDesc　表情：$emojiDesc", size = 12.sp, color = c.secondary, modifier = Modifier.padding(start = 36.dp, end = 36.dp, top = 24.dp))
-                }
             }
+        }
         }
 
         if (!searching) {
@@ -237,6 +247,7 @@ fun FoldersScreen(nav: Navigator) {
         ) {
             GlassCircle(Ic.Compose, size = 50.dp) { nav.push(Route.Editor(null, NotesDb.DEFAULT_FOLDER_ID)) }
         }
+    }
     }
 
     when (val d = dialog) {

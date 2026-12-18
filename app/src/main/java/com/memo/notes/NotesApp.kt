@@ -32,6 +32,7 @@ class NotesApp : Application() {
         instance = this
         com.memo.notes.editor.AppFonts.init(this)
         com.memo.notes.security.PrivacyLock.init(this)
+        com.memo.notes.ui.components.LiquidGlass.init(this)
         repo = NotesRepository(this)
         attachments = AttachmentStore(this)
         appScope.launch(Dispatchers.IO) {

@@ -56,6 +56,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -96,9 +97,13 @@ import com.memo.notes.ui.components.LockedPlaceholder
 import com.memo.notes.ui.components.MenuItem
 import com.memo.notes.ui.components.PrivacySetupSheet
 import com.memo.notes.ui.components.PrivacyUnlockFlow
+import com.memo.notes.ui.components.ProvideLiquidGlassBackdrop
 import com.memo.notes.ui.components.T
 import com.memo.notes.ui.components.TintCircle
+import com.memo.notes.ui.components.liquidGlassBackdrop
+import com.memo.notes.ui.components.liquidGlassSurface
 import com.memo.notes.ui.components.pressScale
+import com.memo.notes.ui.components.rememberLiquidGlassBackdrop
 import com.memo.notes.ui.notes.MoveSheet
 import com.memo.notes.ui.theme.LocalIos
 import kotlinx.coroutines.delay
@@ -252,32 +257,38 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
     }
 
     val statusTopPx = with(density) { WindowInsets.statusBars.asPaddingValues().calculateTopPadding().roundToPx() }
+    val backdrop = rememberLiquidGlassBackdrop {
+        (controller.scrollY.toLong() shl 32) xor controller.drawVersion xor (if (lockedGate) 1L else 0L)
+    }
 
+    ProvideLiquidGlassBackdrop(backdrop) {
     Box(Modifier.fillMaxSize().background(c.editorBg)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize().clipToBounds(),
-                    factory = { ctx -> buildEditorViews(ctx, controller, EditorTheme(ctx, dark, fontVersion), statusTopPx) },
-                    update = { v ->
-                        val header = (v as NestedScrollView).findViewWithTag<TextView>("header")
-                        val lp = header.layoutParams as LinearLayout.LayoutParams
-                        val want = statusTopPx + (60 * v.resources.displayMetrics.density).toInt()
-                        if (lp.topMargin != want) {
-                            lp.topMargin = want
-                            header.layoutParams = lp
-                        }
-                    },
-                )
+                Box(Modifier.fillMaxSize().liquidGlassBackdrop(backdrop, c.editorBg)) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize().clipToBounds(),
+                        factory = { ctx -> buildEditorViews(ctx, controller, EditorTheme(ctx, dark, fontVersion), statusTopPx) },
+                        update = { v ->
+                            val header = (v as NestedScrollView).findViewWithTag<TextView>("header")
+                            val lp = header.layoutParams as LinearLayout.LayoutParams
+                            val want = statusTopPx + (60 * v.resources.displayMetrics.density).toInt()
+                            if (lp.topMargin != want) {
+                                lp.topMargin = want
+                                header.layoutParams = lp
+                            }
+                        },
+                    )
 
-                if (lockedGate) {
-                    Box(Modifier.fillMaxSize().background(c.editorBg)) {
-                        LockedPlaceholder(
-                            title = "此隐私笔记已锁定",
-                            subtitle = if (PrivacyLock.usesDeviceLock) "验证手机指纹、人脸或锁屏密码以查看内容" else "输入隐私密码或验证指纹/人脸以查看内容",
-                            buttonText = "查看备忘录",
-                            onUnlockClick = { showUnlock = true },
-                        )
+                    if (lockedGate) {
+                        Box(Modifier.fillMaxSize().background(c.editorBg)) {
+                            LockedPlaceholder(
+                                title = "此隐私笔记已锁定",
+                                subtitle = if (PrivacyLock.usesDeviceLock) "验证手机指纹、人脸或锁屏密码以查看内容" else "输入隐私密码或验证指纹/人脸以查看内容",
+                                buttonText = "查看备忘录",
+                                onUnlockClick = { showUnlock = true },
+                            )
+                        }
                     }
                 }
 
@@ -386,12 +397,46 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                     }
                 }
 
+                if (editing) {
+                    AccessoryBar(
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        panelOpen = panelOpen,
+                        attachOpen = attachMenu,
+                        onFormat = {
+                            attachMenu = false
+                            if (panelOpen) {
+                                panelOpen = false
+                                controller.showKeyboard(context)
+                            } else {
+                                panelOpen = true
+                                controller.hideKeyboardKeepFocus(context)
+                            }
+                        },
+                        onChecklist = {
+                            attachMenu = false
+                            controller.editor?.toggleChecklist()
+                        },
+                        onTable = {
+                            attachMenu = false
+                            controller.insert(TableAttachment(0, List(3) { List(3) { "" } }))
+                        },
+                        onAttach = { attachMenu = !attachMenu },
+                        onPen = ::openSketch,
+                        onDone = {
+                            attachMenu = false
+                            panelOpen = false
+                            controller.endEditing(context)
+                        },
+                    )
+                }
+
                 // 窗内浮层插入菜单：不创建独立 PopupWindow，彻底根治编辑态抢焦点/闪屏问题
                 if (!lockedGate && attachMenu) {
                     IosInlineMenu(
                         alignment = if (editing) Alignment.BottomCenter else Alignment.BottomStart,
+                        transformOrigin = if (editing) TransformOrigin(0.62f, 1f) else TransformOrigin(0.28f, 1f),
                         modifier = if (editing) {
-                            Modifier.padding(bottom = 8.dp)
+                            Modifier.padding(bottom = 66.dp)
                         } else {
                             Modifier.navigationBarsPadding().padding(start = 16.dp, bottom = 66.dp)
                         },
@@ -410,6 +455,7 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                 if (!lockedGate && moreMenu) {
                     IosInlineMenu(
                         alignment = Alignment.TopEnd,
+                        transformOrigin = TransformOrigin(0.92f, 0f),
                         modifier = Modifier.statusBarsPadding().padding(top = 62.dp, end = 16.dp),
                         onDismiss = { moreMenu = false },
                         items = if (controller.deleted) listOf(
@@ -437,37 +483,6 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                 }
             }
 
-            if (editing) {
-                AccessoryBar(
-                    panelOpen = panelOpen,
-                    attachOpen = attachMenu,
-                    onFormat = {
-                        attachMenu = false
-                        if (panelOpen) {
-                            panelOpen = false
-                            controller.showKeyboard(context)
-                        } else {
-                            panelOpen = true
-                            controller.hideKeyboardKeepFocus(context)
-                        }
-                    },
-                    onChecklist = {
-                        attachMenu = false
-                        controller.editor?.toggleChecklist()
-                    },
-                    onTable = {
-                        attachMenu = false
-                        controller.insert(TableAttachment(0, List(3) { List(3) { "" } }))
-                    },
-                    onAttach = { attachMenu = !attachMenu },
-                    onPen = ::openSketch,
-                    onDone = {
-                        attachMenu = false
-                        panelOpen = false
-                        controller.endEditing(context)
-                    },
-                )
-            }
             if (panelOpen && editing) {
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val rawH = if (panelHeightPx > 0) with(density) { panelHeightPx.toDp() } else 300.dp + navBottom
@@ -480,6 +495,7 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                 Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime))
             }
         }
+    }
     }
 
     if (moving) {
@@ -562,6 +578,7 @@ private fun buildEditorViews(ctx: android.content.Context, controller: EditorCon
 
 @Composable
 private fun AccessoryBar(
+    modifier: Modifier = Modifier,
     panelOpen: Boolean,
     attachOpen: Boolean,
     onFormat: () -> Unit,
@@ -572,21 +589,14 @@ private fun AccessoryBar(
     onDone: () -> Unit,
 ) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f)) {
             GlassCapsule(Modifier.fillMaxWidth()) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    val c = LocalIos.current
-                    Box(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(if (panelOpen) c.tint.copy(alpha = 0.18f) else Color.Transparent)
-                    ) { CapsuleTextButton("Aa", onFormat) }
-                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { CapsuleTextButton("Aa", active = panelOpen, onClick = onFormat) }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { CapsuleButton(Ic.Checklist, onClick = onChecklist) }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { CapsuleButton(Ic.Table, onClick = onTable) }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { CapsuleButton(Ic.Paperclip, active = attachOpen, onClick = onAttach) }
@@ -605,9 +615,14 @@ private fun DeletedBanner(modifier: Modifier, onRestore: () -> Unit) {
         modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .shadow(8.dp, RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
-            .background(c.glass)
+            .liquidGlassSurface(
+                shape = RoundedCornerShape(18.dp),
+                cornerRadius = 18.dp,
+                frostStrength = 0.34f,
+                blurRadiusDp = 5.5f,
+                elevation = 8.dp,
+                enableGelPull = false,
+            )
             .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -634,9 +649,12 @@ private fun FindBar(controller: EditorController, modifier: Modifier, onDone: ()
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
             .height(50.dp)
-            .shadow(10.dp, CircleShape)
-            .clip(CircleShape)
-            .background(c.glass)
+            .liquidGlassSurface(
+                shape = CircleShape,
+                frostStrength = 0.34f,
+                blurRadiusDp = 5.5f,
+                enableGelPull = false,
+            )
             .padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

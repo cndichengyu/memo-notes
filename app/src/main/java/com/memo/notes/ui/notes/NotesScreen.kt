@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -39,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -52,8 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -89,6 +91,7 @@ import com.memo.notes.ui.components.GroupedRow
 import com.memo.notes.ui.components.Ic
 import com.memo.notes.ui.components.Icon
 import com.memo.notes.ui.components.IosAlert
+import com.memo.notes.ui.components.IosInlineMenu
 import com.memo.notes.ui.components.IosMenu
 import com.memo.notes.ui.components.IosSheet
 import com.memo.notes.ui.components.LargeTitle
@@ -96,12 +99,15 @@ import com.memo.notes.ui.components.LockedPlaceholder
 import com.memo.notes.ui.components.MenuItem
 import com.memo.notes.ui.components.PrivacySetupSheet
 import com.memo.notes.ui.components.PrivacyUnlockFlow
+import com.memo.notes.ui.components.ProvideLiquidGlassBackdrop
 import com.memo.notes.ui.components.SectionHeader
 import com.memo.notes.ui.components.SwipeAction
 import com.memo.notes.ui.components.SwipeRow
 import com.memo.notes.ui.components.T
 import com.memo.notes.ui.components.Thumb
 import com.memo.notes.ui.components.groupShape
+import com.memo.notes.ui.components.liquidGlassBackdrop
+import com.memo.notes.ui.components.rememberLiquidGlassBackdrop
 import com.memo.notes.ui.components.pressScale
 import com.memo.notes.ui.theme.LocalIos
 import kotlinx.coroutines.delay
@@ -125,7 +131,6 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
     val vaultLocked = isLockedVault && !unlocked
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val density = LocalDensity.current
     val isTop = LocalIsTop.current
 
     SecureWindowEffect(enabled = isLockedVault && unlocked)
@@ -156,11 +161,19 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
         }
     }
 
-    BackHandler(enabled = isTop && (searching || selecting)) {
-        if (searching) {
-            searching = false; query = ""
-        } else {
-            selecting = false; selected.clear()
+    BackHandler(enabled = isTop && (topMenu || rowMenu != null || searching || selecting)) {
+        when {
+            topMenu -> topMenu = false
+            rowMenu != null -> rowMenu = null
+            searching -> { searching = false; query = "" }
+            else -> { selecting = false; selected.clear() }
+        }
+    }
+
+    LaunchedEffect(isTop) {
+        if (!isTop) {
+            topMenu = false
+            rowMenu = null
         }
     }
 
@@ -194,21 +207,31 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
         )
     }
 
+    val backdrop = rememberLiquidGlassBackdrop {
+        val a = (listState.firstVisibleItemIndex.toLong() shl 32) xor listState.firstVisibleItemScrollOffset.toLong()
+        val b = (gridState.firstVisibleItemIndex.toLong() shl 32) xor gridState.firstVisibleItemScrollOffset.toLong()
+        a xor b xor (if (gallery) 1L else 0L) xor (if (searching) 2L else 0L) xor (query.length.toLong() shl 16)
+    }
+
+    ProvideLiquidGlassBackdrop(backdrop) {
     Box(Modifier.fillMaxSize().background(c.groupedBg)) {
         val list = notes
         if (vaultLocked) {
-            LockedPlaceholder(
-                title = "隐私笔记已锁定",
-                subtitle = if (PrivacyLock.usesDeviceLock) "验证手机指纹、人脸或锁屏密码以查看隐私笔记" else "输入隐私密码或验证指纹/人脸以查看隐私笔记",
-                buttonText = "解锁隐私笔记",
-                onUnlockClick = { showUnlock = true },
-            )
+            Box(Modifier.fillMaxSize().liquidGlassBackdrop(backdrop, c.groupedBg)) {
+                LockedPlaceholder(
+                    title = "隐私笔记已锁定",
+                    subtitle = if (PrivacyLock.usesDeviceLock) "验证手机指纹、人脸或锁屏密码以查看隐私笔记" else "输入隐私密码或验证指纹/人脸以查看隐私笔记",
+                    buttonText = "解锁隐私笔记",
+                    onUnlockClick = { showUnlock = true },
+                )
+            }
             FloatingTopBar(
                 scrolled = false,
                 smallTitle = null,
                 left = { GlassCircle(Ic.ChevronLeft) { nav.pop() } },
             )
         } else {
+        Box(Modifier.fillMaxSize().liquidGlassBackdrop(backdrop, c.groupedBg)) {
         when {
             searching && query.isNotBlank() ->
                 SearchResults(query, ref, nav, PaddingValues(top = statusTop + 8.dp, bottom = navBottom + 90.dp))
@@ -261,6 +284,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                 }
             }
         }
+        }
 
         if (!(searching && query.isNotBlank())) {
             FloatingTopBar(
@@ -279,28 +303,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                             }
                             Spacer(Modifier.width(10.dp))
                         }
-                        Box {
-                            GlassCircle(Ic.Ellipsis) { topMenu = true }
-                            if (topMenu) {
-                                IosMenu(
-                                    anchor = IntOffset(with(density) { 46.dp.roundToPx() }, with(density) { 54.dp.roundToPx() }),
-                                    alignEnd = true,
-                                    onDismiss = { topMenu = false },
-                                    items = if (trash) listOf(
-                                        MenuItem("选择备忘录", Ic.SelectCircle) { selecting = true },
-                                        MenuItem("全部删除", Ic.Trash, destructive = true) { confirm = Confirm.EmptyTrash },
-                                    ) else listOf(
-                                        if (gallery) MenuItem("以列表显示", Ic.ListIcon) { gallery = false; app.prefs.edit().putBoolean("gallery", false).apply() }
-                                        else MenuItem("以画廊显示", Ic.Gallery) { gallery = true; app.prefs.edit().putBoolean("gallery", true).apply() },
-                                        MenuItem("选择备忘录", Ic.SelectCircle) { selecting = true },
-                                        null,
-                                        MenuItem("按编辑日期排序", checked = sort == SortOrder.MODIFIED) { sort = SortOrder.MODIFIED; app.prefs.edit().putInt("sort", 0).apply() },
-                                        MenuItem("按创建日期排序", checked = sort == SortOrder.CREATED) { sort = SortOrder.CREATED; app.prefs.edit().putInt("sort", 1).apply() },
-                                        MenuItem("按标题排序", checked = sort == SortOrder.TITLE) { sort = SortOrder.TITLE; app.prefs.edit().putInt("sort", 2).apply() },
-                                    ),
-                                )
-                            }
-                        }
+                        GlassCircle(Ic.Ellipsis) { topMenu = !topMenu }
                     }
                 },
             )
@@ -348,7 +351,29 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                 }
             }
         }
+
+        if (topMenu) {
+            IosInlineMenu(
+                alignment = Alignment.TopEnd,
+                transformOrigin = TransformOrigin(0.92f, 0f),
+                modifier = Modifier.statusBarsPadding().padding(top = 62.dp, end = 16.dp),
+                onDismiss = { topMenu = false },
+                items = if (trash) listOf(
+                    MenuItem("选择备忘录", Ic.SelectCircle) { selecting = true },
+                    MenuItem("全部删除", Ic.Trash, destructive = true) { confirm = Confirm.EmptyTrash },
+                ) else listOf(
+                    if (gallery) MenuItem("以列表显示", Ic.ListIcon) { gallery = false; app.prefs.edit().putBoolean("gallery", false).apply() }
+                    else MenuItem("以画廊显示", Ic.Gallery) { gallery = true; app.prefs.edit().putBoolean("gallery", true).apply() },
+                    MenuItem("选择备忘录", Ic.SelectCircle) { selecting = true },
+                    null,
+                    MenuItem("按编辑日期排序", checked = sort == SortOrder.MODIFIED) { sort = SortOrder.MODIFIED; app.prefs.edit().putInt("sort", 0).apply() },
+                    MenuItem("按创建日期排序", checked = sort == SortOrder.CREATED) { sort = SortOrder.CREATED; app.prefs.edit().putInt("sort", 1).apply() },
+                    MenuItem("按标题排序", checked = sort == SortOrder.TITLE) { sort = SortOrder.TITLE; app.prefs.edit().putInt("sort", 2).apply() },
+                ),
+            )
         }
+        }
+    }
     }
 
     if (showUnlock) {

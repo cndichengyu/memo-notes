@@ -81,6 +81,30 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 T("切换字体与表情后会立即生效，无需重启应用。", size = 13.sp, color = c.secondary)
             }
 
+            // 外观质感（Liquid Glass）
+            SettingsSectionLabel("外观质感")
+            Box(Modifier.clip(RoundedCornerShape(22.dp))) {
+                val lgOn = LiquidGlass.enabled
+                val lgRealtime = LiquidGlass.supportsRealtimeRefraction
+                GroupedRow(
+                    first = true, last = true,
+                    modifier = Modifier.heightIn(min = 58.dp),
+                    onClick = { LiquidGlass.updateEnabled(!lgOn) },
+                ) {
+                    Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                        T("Liquid Glass 液态玻璃", size = 16.sp)
+                        T(
+                            if (lgRealtime) "开启苹果风格实时光学折射、棱镜高光与弹性膨胀"
+                            else "开启苹果风格液态高光与弹性膨胀（Android 13+ 支持实时折射）",
+                            size = 12.sp,
+                            color = c.secondary,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    IosSwitch(checked = lgOn, onCheckedChange = { LiquidGlass.updateEnabled(it) })
+                }
+            }
+
             // 文字字体
             SettingsSectionLabel("文字字体")
             Box(Modifier.clip(RoundedCornerShape(22.dp))) {

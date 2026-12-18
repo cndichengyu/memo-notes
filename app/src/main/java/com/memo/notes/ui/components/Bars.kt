@@ -34,11 +34,24 @@ fun BoxScope.FloatingTopBar(
     left: @Composable RowScope.() -> Unit = {},
     right: @Composable RowScope.() -> Unit = {},
 ) {
+    val lg = LiquidGlass.enabled
     AnimatedVisibility(scrolled, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.TopCenter)) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(0f to background, 0.72f to background.copy(alpha = 0.92f), 1f to background.copy(alpha = 0f)))
+                .background(
+                    if (lg) {
+                        // Liquid Glass 模式下保持状态栏区清晰，同时让滚动内容在玻璃按钮下方透出并产生实时折射
+                        Brush.verticalGradient(
+                            0f to background,
+                            0.36f to background.copy(alpha = 0.90f),
+                            0.72f to background.copy(alpha = 0.35f),
+                            1f to background.copy(alpha = 0f),
+                        )
+                    } else {
+                        Brush.verticalGradient(0f to background, 0.72f to background.copy(alpha = 0.92f), 1f to background.copy(alpha = 0f))
+                    }
+                )
                 .statusBarsPadding()
                 .height(78.dp)
         )

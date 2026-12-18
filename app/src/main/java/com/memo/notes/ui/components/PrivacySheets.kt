@@ -2,9 +2,14 @@ package com.memo.notes.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,19 +34,31 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -57,36 +74,184 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 仿 iOS 胶囊开关 */
+/**
+ * 仿 iOS 胶囊开关；开启 Liquid Glass 后切换为 Apple iOS 26 液态透明水滴拨块：
+ * - 支持点击与跟手横向滑动；
+ * - 按住或滑动时拨块弹性膨胀（41×31dp）并化为晶莹透明玻璃透镜，直接透出下方绿色/银色滑轨与顶部镜面高光；
+ * - 松手时带弹性果冻回弹吸附到目标端。
+ */
 @Composable
 fun IosSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
     val c = LocalIos.current
-    val track by animateColorAsState(
-        targetValue = if (checked) Color(0xFF34C759) else c.fill,
+    val lg = LiquidGlass.enabled
+    val density = LocalDensity.current
+    val curChecked by rememberUpdatedState(checked)
+    val curOnChange by rememberUpdatedState(onCheckedChange)
+
+    val trackW = if (lg) 58.dp else 51.dp
+    val trackH = if (lg) 32.dp else 31.dp
+    val restThumbW = if (lg) 34.dp else 27.dp
+    val restThumbH = if (lg) 26.dp else 27.dp
+
+    var pressed by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(if (checked) 1f else 0f) }
+
+    val active = pressed || dragging
+    val visualChecked = if (dragging) dragFraction >= 0.5f else checked
+
+    val trackColor by animateColorAsState(
+        targetValue = if (visualChecked) Color(0xFF34C759) else c.fill,
+        animationSpec = tween(180),
         label = "swTrack",
     )
-    val thumbX by animateDpAsState(
-        targetValue = if (checked) 22.dp else 2.dp,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 600f),
-        label = "swThumb",
+    // 异相 X/Y 弹性膨胀：复现苹果 iOS 26 开关按住变成透明玻璃大透镜的手感
+    val thumbW by animateDpAsState(
+        targetValue = when {
+            lg && active -> 41.dp
+            else -> restThumbW
+        },
+        animationSpec = spring(dampingRatio = 0.54f, stiffness = 460f),
+        label = "swW",
     )
+    val thumbH by animateDpAsState(
+        targetValue = when {
+            lg && active -> 31.dp
+            else -> restThumbH
+        },
+        animationSpec = spring(dampingRatio = 0.46f, stiffness = 340f),
+        label = "swH",
+    )
+    val glassClear by animateFloatAsState(
+        targetValue = if (lg && active) 1f else 0f,
+        animationSpec = tween(130),
+        label = "swClear",
+    )
+    val animFraction by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = spring(dampingRatio = if (lg) 0.62f else 0.82f, stiffness = if (lg) 460f else 560f),
+        label = "swFrac",
+    )
+
+    val travelPx = with(density) { (trackW - thumbW - 4.dp).toPx().coerceAtLeast(1f) }
+    val minXPx = with(density) { 2.dp.toPx() }
+    val frac = if (dragging) dragFraction else animFraction
+    val thumbOffsetPx = (minXPx + frac * travelPx).roundToInt()
+
     Box(
         Modifier
-            .size(width = 51.dp, height = 31.dp)
-            .clip(CircleShape)
-            .background(if (enabled) track else c.fill)
-            .clickable(remember { MutableInteractionSource() }, null, enabled = enabled) {
-                onCheckedChange(!checked)
+            .size(width = trackW, height = 34.dp)
+            .pointerInput(enabled, trackW, restThumbW) {
+                if (!enabled) return@pointerInput
+                val slop = viewConfiguration.touchSlop
+                val dragSpan = (trackW - restThumbW - 4.dp).toPx().coerceAtLeast(1f)
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    pressed = true
+                    dragging = false
+                    val startX = down.position.x
+                    val startFrac = if (curChecked) 1f else 0f
+                    dragFraction = startFrac
+                    var moved = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null || !change.pressed) {
+                            change?.consume()
+                            val next = if (moved) dragFraction >= 0.5f else !curChecked
+                            pressed = false
+                            dragging = false
+                            if (next != curChecked) curOnChange(next)
+                            break
+                        }
+                        val dx = change.position.x - startX
+                        if (!moved && abs(dx) > slop * 0.6f) {
+                            moved = true
+                            dragging = true
+                        }
+                        if (moved) {
+                            change.consume()
+                            dragFraction = (startFrac + dx / dragSpan).coerceIn(0f, 1f)
+                        }
+                    }
+                }
             },
         contentAlignment = Alignment.CenterStart,
     ) {
+        // 滑轨
         Box(
             Modifier
-                .offset(x = thumbX)
-                .size(27.dp)
-                .shadow(3.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.16f), spotColor = Color.Black.copy(alpha = 0.22f))
+                .fillMaxWidth()
+                .height(trackH)
                 .clip(CircleShape)
-                .background(Color.White)
+                .background(if (enabled) trackColor else c.fill)
+                .then(
+                    if (lg) {
+                        Modifier.border(
+                            width = 0.6.dp,
+                            color = if (visualChecked) Color.White.copy(alpha = 0.22f) else Color.Black.copy(alpha = if (c.dark) 0.28f else 0.08f),
+                            shape = CircleShape,
+                        )
+                    } else Modifier
+                )
+        )
+        // 拨块（普通态纯白圆润；Liquid Glass 按压/滑动时化为晶莹透明折射透镜）
+        Box(
+            Modifier
+                .offset { IntOffset(thumbOffsetPx, 0) }
+                .size(width = thumbW, height = thumbH)
+                .shadow(
+                    elevation = if (lg && active) 7.dp else 3.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = if (lg && active) 0.20f else 0.14f),
+                    spotColor = Color.Black.copy(alpha = if (lg && active) 0.28f else 0.22f),
+                )
+                .clip(CircleShape)
+                .drawBehind {
+                    val r = size.height * 0.5f
+                    val cr = CornerRadius(r, r)
+                    // 静止纯白 -> 按住/滑动晶莹透明（透出下方绿色/灰色滑轨）
+                    val fillAlpha = 1f - glassClear * 0.78f
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = fillAlpha),
+                        cornerRadius = cr,
+                    )
+                    if (lg) {
+                        // 顶部弧面高光反射
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                0f to Color.White.copy(alpha = 0.45f + glassClear * 0.35f),
+                                0.48f to Color.White.copy(alpha = 0.04f),
+                                1f to Color.Transparent,
+                            ),
+                            cornerRadius = cr,
+                        )
+                        // 底部暖色焦散反光（透明玻璃透镜特征）
+                        if (glassClear > 0.02f) {
+                            drawRoundRect(
+                                brush = Brush.verticalGradient(
+                                    0.55f to Color.Transparent,
+                                    1f to Color(0xFFFFF4E6).copy(alpha = 0.34f * glassClear),
+                                ),
+                                cornerRadius = cr,
+                            )
+                        }
+                        // 左上主光 + 右下回光 1.3dp 玻璃棱线
+                        drawRoundRect(
+                            brush = Brush.linearGradient(
+                                0f to Color.White.copy(alpha = 0.96f),
+                                0.38f to Color.White.copy(alpha = 0.24f + glassClear * 0.14f),
+                                0.65f to Color.White.copy(alpha = 0.20f),
+                                1f to Color.White.copy(alpha = 0.88f),
+                                start = Offset.Zero,
+                                end = Offset(size.width, size.height),
+                            ),
+                            cornerRadius = cr,
+                            style = Stroke(width = (1.1f + glassClear * 0.35f) * density.density),
+                        )
+                    }
+                }
         )
     }
 }

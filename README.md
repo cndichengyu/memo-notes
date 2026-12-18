@@ -5,7 +5,7 @@
 # 备忘录 · Memo Notes
 
 一款 iOS 风格的安卓原生富文本备忘录  
-**富文本 · 清单 · 表格 · 手绘 · 隐私笔记 · 纯本地离线**
+**富文本 · 清单 · 表格 · 手绘 · 隐私笔记 · 液态玻璃 · 纯本地离线**
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://github.com/cndichengyu/memo-notes/releases/latest)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
@@ -99,6 +99,10 @@
   - 支持两种保护模式自由切换：**手机开屏解锁**（直接调用安卓系统指纹、人脸与锁屏密码，无需额外记密码）或 **独立隐私密码**（随机盐 + PBKDF2WithHmacSHA256 本地校验，同样支持指纹/人脸快捷解锁）
   - 与普通文件夹和全局搜索彻底隔离，回收站中自动隐藏锁定笔记的标题、预览与缩略图
   - 查看已解锁隐私笔记时自动开启防截屏（`FLAG_SECURE`），支持一键立即锁定，切入后台自动重新上锁
+- **Liquid Glass 液态玻璃质感（设置中一键开关）**
+  - 参照苹果 iOS 26 与 `bilalgursen/liquid-glass` 光学与弹簧物理常数原生实现：Android 13+ 采用系统硬件高斯模糊 + AGSL 实时光学折射着色器，支持边缘向内弯曲、RGB 棱镜色散、菲涅耳反光与 1.25dp 左上/右下高光棱线
+  - 完整复现果冻按压膨胀与水滴异相回弹、按住微拖橡皮筋拉伸（体积守恒）、落点扩散光波、胶囊组整体联动、按钮锚点液态菜单绽放、悬浮编辑工具栏以及可横向拖动的透明玻璃开关
+  - Android 8–12 设备自动平滑回退到高光玻璃质感，同样保留果冻弹性与光波动画
 - **精心调校的字体与高清渐变表情（支持切换系统自带）**
   - 中文采用 **HarmonyOS Sans SC**（常规 + 半粗），英文与数字采用 **Inter** 可变字体，等宽段落使用系统等宽字体
   - 内置基于 **Microsoft Fluent Emoji Color** 矢量 SVG 渲染构建的高清 CBDT/CBLC 彩色位图字体（`MemoEmoji.ttf`，96×96），Fluent 未涵盖的多人 ZWJ 组合与国旗表情自动无感回退到系统表情
@@ -115,6 +119,7 @@
 | 富文本引擎 | 原生 `EditText` + 自定义 Span（`RichEditText` / `ParaSpan` / `RichCharSpan` / 图片与表格 `ReplacementSpan`），兼顾长文输入性能与精细排版 |
 | 文档序列化 | 轻量二进制编码 `DocCodec`，直接读写文本、段落属性、字符样式区间与附件偏移 |
 | 本地存储 | Android 原生 `SQLiteOpenHelper`（开启 WAL 模式）+ 协程 Flow 响应式查询，无 ORM / 注解处理器开销 |
+| 视觉质感 | 可选开启 Liquid Glass 液态玻璃引擎：Android 13+ 采用硬件高斯模糊 `RenderEffect` 串联 AGSL 实时折射着色器 + 果冻弹簧与光波物理 |
 | 表情字体构建 | `tools/emoji/` 提供基于 `fonttools`、`pillow`、`resvg-py`、`uharfbuzz`、`pngquant` 的完整构建与塑形验证脚本 |
 
 ### 目录结构
@@ -183,3 +188,4 @@ source tools/env.sh
   - **HarmonyOS Sans SC** — 版权归华为终端有限公司所有，遵循 [HarmonyOS Sans Fonts License Agreement](app/src/main/assets/fonts/LICENSE-HarmonyOS-Sans.txt)（未修改原文件，随本应用一并分发）
   - **Inter** — 遵循 [SIL Open Font License 1.1](app/src/main/assets/fonts/LICENSE-Inter.txt)
   - **Fluent Emoji Color** — 基于 [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji)，遵循 [MIT License](app/src/main/assets/emoji/LICENSE-fluentui-emoji.txt)
+  - **Liquid Glass 光学与物理参数** — 参照 [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass)（MIT License）移植并面向 Android 原生渲染管线适配
