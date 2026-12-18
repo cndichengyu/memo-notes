@@ -27,7 +27,7 @@
 
 ## 下载安装
 
-前往 [**Releases 页面**](https://github.com/cndichengyu/memo-notes/releases/latest) 下载最新的 `memo-notes-v1.0.apk` 直接安装即可。
+前往 [**Releases 页面**](https://github.com/cndichengyu/memo-notes/releases/latest) 下载最新的 APK 安装包直接安装即可。
 
 - **系统要求**：Android 8.0（API 26）及以上
 - **字体与 3D 表情**：依赖 Android 10（API 29）的自定义字体回退接口；Android 8 / 9 设备可正常运行，自动使用系统默认字体与表情
