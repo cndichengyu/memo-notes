@@ -1,0 +1,141 @@
+export interface NavSection {
+  value: string
+  label: string
+}
+
+export interface ShowcaseItem {
+  id: string
+  badge: string
+  badgeColor: string
+  title: string
+  desc: string
+  img: string
+  caption: string
+}
+
+export interface ShotItem {
+  cat: 'notes' | 'tools' | 'browse'
+  src: string
+  title: string
+}
+
+export interface FaqItem {
+  value: string
+  title: string
+  content: string
+}
+
+export const REPO_URL = 'https://github.com/cndichengyu/memo-notes'
+export const RELEASES_URL = `${REPO_URL}/releases`
+export const ISSUES_URL = `${REPO_URL}/issues`
+export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`
+export const DEFAULT_VERSION = 'v1.2.0'
+export const DEFAULT_APK_NAME = 'memo-notes-v1.2.0.apk'
+export const DEFAULT_APK_URL = `${REPO_URL}/releases/download/${DEFAULT_VERSION}/${DEFAULT_APK_NAME}`
+export const DEFAULT_APK_SIZE = '28.8 MB'
+
+export const NAV_SECTIONS: readonly NavSection[] = [
+  { value: 'showcase', label: '交互体验' },
+  { value: 'features', label: '核心特性' },
+  { value: 'gallery', label: '界面图集' },
+  { value: 'darkmode', label: '深色模式' },
+  { value: 'download', label: '下载' },
+  { value: 'faq', label: '常见问题' },
+]
+
+export const SHOWCASE_ITEMS: readonly ShowcaseItem[] = [
+  {
+    id: 'rich',
+    badge: 'Aa',
+    badgeColor: '#F08A24',
+    title: '精致富文本排版',
+    desc: '标题、小标题、副标题、正文与等宽字体；五色文字与柔和同色系高亮底色。',
+    img: 'images/note-star.png',
+    caption: '多级标题、粗体、橙色高亮、清单勾选与清爽渐变表情自然混排',
+  },
+  {
+    id: 'panel',
+    badge: 'B',
+    badgeColor: '#AF52DE',
+    title: '原生手感 Aa 格式面板',
+    desc: '替代输入法位置丝滑展开，不打断输入焦点，随时切换格式与 5 色调色盘。',
+    img: 'images/format-panel.png',
+    caption: '键盘位置原地弹出 Aa 格式面板，段落、字符样式、高亮、列表与缩进一触即达',
+  },
+  {
+    id: 'media',
+    badge: '⊞',
+    badgeColor: '#00B5AD',
+    title: '图片、表格与勾选清单',
+    desc: '支持相册与拍照插图（双指缩放查看）、全屏表格编辑器自由增删行列。',
+    img: 'images/note-travel.png',
+    caption: '正文内嵌高分图片、可编辑网格表格、勾选清单与块引用竖线',
+  },
+  {
+    id: 'sketch',
+    badge: '✎',
+    badgeColor: '#FF2D55',
+    title: '随手画两笔的涂鸦板',
+    desc: '矢量笔画顺滑跟手，自动按笔迹范围裁边保存为无损插图嵌入当前段落。',
+    img: 'images/sketch.png',
+    caption: '内置全屏手绘涂鸦画板，支持 6 色画笔、橡皮擦、撤销重做，完成后自动裁边插回正文',
+  },
+  {
+    id: 'gallery',
+    badge: '◫',
+    badgeColor: '#007AFF',
+    title: '文件夹、画廊视图与检索',
+    desc: '置顶与日期自动分组、多选批量管理、30 天回收站与关键词实时高亮。',
+    img: 'images/gallery.png',
+    caption: '列表与画廊卡片一键切换，配合自定义文件夹、左滑快捷操作与全文高亮搜索',
+  },
+]
+
+export const GALLERY_FILTER_OPTIONS = [
+  { value: 'all', label: '全部（16）' },
+  { value: 'notes', label: '富文本笔记' },
+  { value: 'tools', label: '编辑与手绘' },
+  { value: 'browse', label: '列表与管理' },
+] as const
+
+export const SHOTS: readonly ShotItem[] = [
+  { cat: 'notes', src: 'images/note-star.png', title: '富文本排版与高亮' },
+  { cat: 'tools', src: 'images/format-panel.png', title: 'Aa 格式面板' },
+  { cat: 'notes', src: 'images/note-travel.png', title: '图片、表格与清单' },
+  { cat: 'notes', src: 'images/note-meeting.png', title: '会议纪要与等宽代码' },
+  { cat: 'tools', src: 'images/sketch.png', title: '手绘涂鸦板' },
+  { cat: 'tools', src: 'images/note-sketch.png', title: '涂鸦插图效果' },
+  { cat: 'notes', src: 'images/note-todo.png', title: '待办清单与着色' },
+  { cat: 'notes', src: 'images/note-reading.png', title: '读书笔记与块引用' },
+  { cat: 'notes', src: 'images/note-recipe.png', title: '项目符号与编号混排' },
+  { cat: 'notes', src: 'images/note-goals.png', title: '删除线与下划线' },
+  { cat: 'browse', src: 'images/folders.png', title: '文件夹管理' },
+  { cat: 'browse', src: 'images/list.png', title: '按日期分组列表' },
+  { cat: 'browse', src: 'images/gallery.png', title: '画廊卡片视图' },
+  { cat: 'browse', src: 'images/menu.png', title: '视图与排序菜单' },
+  { cat: 'browse', src: 'images/swipe.png', title: '左滑快捷操作' },
+  { cat: 'browse', src: 'images/search.png', title: '全文搜索高亮' },
+]
+
+export const FAQ_ITEMS: FaqItem[] = [
+  {
+    value: 'size',
+    title: '为什么安装包大小在 28 MB 左右？',
+    content: '应用本身十分精简，主要体积来自随包内置的精美中英文字体（HarmonyOS Sans 与 Inter）以及一整套高清渐变表情资源。内置资源可做到即装即用、无需联网下载，同时你也可以在设置中随时切换为手机系统自带字体或系统表情。',
+  },
+  {
+    value: 'android',
+    title: '支持哪些安卓版本？老机型可以使用吗？',
+    content: '最低支持 Android 8.0 及以上系统。内置字体、渐变表情与指纹/人脸解锁需要 Android 10 及以上系统支持；Liquid Glass 实时光学折射需要 Android 13 及以上系统（低版本自动回退到高光玻璃质感）。Android 8 / 9 机型同样可以正常使用全部编辑、管理与密码隐私笔记功能。',
+  },
+  {
+    value: 'privacy',
+    title: '应用会联网或上传我的备忘录吗？',
+    content: '不会。应用完全不申请联网权限，从系统层面无法连接网络，也没有任何账号登录、云端上传或统计追踪，你的所有记录和隐私笔记密码都只保留在自己的手机里。',
+  },
+  {
+    value: 'fonts',
+    title: '为什么内置的是 HarmonyOS Sans、Inter 和 Fluent Emoji？',
+    content: '苹果的苹方字体与 Apple Color Emoji 受版权保护，仅授权在苹果设备上使用。为了在开源项目中兼顾合规与接近的清爽观感，我们选用了允许随应用免费分发的华为 HarmonyOS Sans、开源的 Inter 字体，以及开源的 Microsoft Fluent Color 表情，同时支持一键切换回系统自带字体与表情。',
+  },
+]

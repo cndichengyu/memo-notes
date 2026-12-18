@@ -12,3 +12,4 @@ captures/
 *.jks
 # 本机构建环境（示例见 tools/env.example.sh）
 tools/env.sh
+website/node_modules/
