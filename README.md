@@ -11,6 +11,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Foundation-4285F4?logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Website](https://img.shields.io/badge/Website-官网预览-E3A80F)](https://cndichengyu.github.io/memo-notes/)
 [![Release](https://img.shields.io/github/v/release/cndichengyu/memo-notes?label=Download%20APK&color=f5b800)](https://github.com/cndichengyu/memo-notes/releases/latest)
 
 </div>

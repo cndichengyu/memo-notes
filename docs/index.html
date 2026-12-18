@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>备忘录 Memo Notes — 一款 iOS 风格的安卓原生富文本备忘录</title>
+  <meta name="description" content="备忘录（Memo Notes）是一款 iOS 风格的安卓原生富文本备忘录。支持富文本排版、勾选清单、可编辑表格、手绘涂鸦与 3D 表情，采用 Kotlin + Jetpack Compose + 本地 SQLite 开发，无联网权限，完全开源。" />
+  <meta name="theme-color" content="#FBFBFD" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+  <meta property="og:title" content="备忘录 Memo Notes — 安卓原生富文本备忘录" />
+  <meta property="og:description" content="富文本 · 清单 · 表格 · 手绘 · 3D 表情 · 纯本地离线 · GPL-3.0 开源" />
+  <meta property="og:url" content="https://cndichengyu.github.io/memo-notes/" />
+  <meta property="og:image" content="https://cndichengyu.github.io/memo-notes/images/hero.png" />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="备忘录 Memo Notes — 安卓原生富文本备忘录" />
+  <meta name="twitter:description" content="富文本 · 清单 · 表格 · 手绘 · 3D 表情 · 纯本地离线 · GPL-3.0 开源" />
+  <meta name="twitter:image" content="https://cndichengyu.github.io/memo-notes/images/hero.png" />
+  <link rel="icon" type="image/png" href="images/icon.png" />
+  <link rel="apple-touch-icon" href="images/icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('memo-theme');
+        if (saved === 'dark' || saved === 'light') {
+          document.documentElement.setAttribute('data-theme', saved);
+        } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <!-- 顶部毛玻璃导航栏 -->
+  <header class="navbar" id="navbar">
+    <div class="nav-inner">
+      <a href="#top" class="brand" aria-label="备忘录首页">
+        <img src="images/icon.png" alt="备忘录图标" class="brand-icon" width="32" height="32" />
+        <span class="brand-name">备忘录</span>
+        <span class="brand-ver" id="nav-ver">v1.0.1</span>
+      </a>
+
+      <nav class="nav-links" aria-label="主导航">
+        <a href="#showcase">交互体验</a>
+        <a href="#features">核心特性</a>
+        <a href="#gallery">界面图集</a>
+        <a href="#darkmode">深色模式</a>
+        <a href="#tech">技术实现</a>
+        <a href="#download">下载</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="glass-icon-btn" id="theme-toggle" type="button" aria-label="切换浅色或深色模式" title="切换深浅色模式">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <a class="glass-icon-btn" href="https://github.com/cndichengyu/memo-notes" target="_blank" rel="noopener noreferrer" aria-label="访问 GitHub 仓库" title="GitHub 开源仓库">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"></path>
+          </svg>
+        </a>
+        <a class="btn-pill btn-gold nav-download" id="nav-dl" href="https://github.com/cndichengyu/memo-notes/releases/download/v1.0.1/memo-notes-v1.0.1.apk">
+          下载 APK
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero 主视觉区 -->
+    <section class="hero">
+      <div class="hero-ambient" aria-hidden="true"></div>
+      <div class="container hero-grid">
+        <div class="hero-copy reveal">
+          <div class="hero-eyebrow">
+            <span class="dot"></span>
+            <span>Kotlin 原生开发 · 纯本地离线 · GPL-3.0 开源</span>
+          </div>
+          <h1 class="hero-title">
+            把熟悉的好手感，<br />
+            <span class="title-accent">完整带到安卓。</span>
+          </h1>
+          <p class="hero-desc">
+            <strong>备忘录（Memo Notes）</strong> 是一款参考 iOS 视觉层次与交互细节打造的安卓原生富文本备忘录。支持多级排版、勾选清单、内嵌表格、手绘涂鸦与 3D 表情，零联网权限，数据只留在手机本地。
+          </p>
+
+          <div class="hero-cta">
+            <a class="btn-pill btn-gold btn-lg" id="hero-dl" href="https://github.com/cndichengyu/memo-notes/releases/download/v1.0.1/memo-notes-v1.0.1.apk">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span id="hero-dl-label">下载 Android APK · v1.0.1</span>
+            </a>
+            <a class="btn-pill btn-glass btn-lg" href="https://github.com/cndichengyu/memo-notes" target="_blank" rel="noopener noreferrer">
+              <span>查看 GitHub 源码</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="7" y1="17" x2="17" y2="7"></line>
+                <polyline points="7 7 17 7 17 17"></polyline>
+              </svg>
+            </a>
+          </div>
+
+          <ul class="hero-facts" aria-label="应用概览">
+            <li><strong>Android 8.0+</strong><span>系统要求</span></li>
+            <li><strong id="hero-size">30.2 MB</strong><span>含字体与 3D 表情</span></li>
+            <li><strong>0 联网权限</strong><span>无统计 · 无广告</span></li>
+            <li><strong>GPL-3.0</strong><span>源码公开可自编译</span></li>
+          </ul>
+        </div>
+
+        <div class="hero-stage reveal" aria-label="应用三屏联动展示">
+          <div class="phone-trio" id="hero-trio">
+            <figure class="device-frame device-left" data-screen="list">
+              <img src="images/list.png" alt="按置顶与时间分组的备忘录列表" loading="eager" />
+            </figure>
+            <figure class="device-frame device-center" data-screen="star">
+              <img src="images/note-star.png" alt="富文本排版、彩色高亮与 3D 表情效果" loading="eager" />
+            </figure>
+            <figure class="device-frame device-right" data-screen="travel">
+              <img src="images/note-travel.png" alt="图文混排、可编辑表格与勾选清单" loading="eager" />
+            </figure>
+          </div>
+          <p class="stage-hint">点击左右屏幕可切换焦点视图</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 交互式功能导览 -->
+    <section class="section showcase-section" id="showcase">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="kicker">INTERACTIVE PREVIEW</p>
+          <h2>从速记到长文，每一处交互都顺手</h2>
+          <p class="section-sub">点击下方场景，直观查看编辑器、格式面板、表格手绘与检索管理的真实界面。</p>
+        </div>
+
+        <div class="showcase-card reveal">
+          <div class="showcase-tabs" role="tablist" aria-label="核心场景预览">
+            <button class="showcase-tab is-active" role="tab" aria-selected="true" data-img="images/note-star.png" data-caption="多级标题、粗体、橙色高亮、清单勾选与 Fluent 3D 表情自然混排">
+              <span class="tab-badge" style="--badge-c: #F08A24;">Aa</span>
+              <span class="tab-body">
+                <strong>精致富文本排版</strong>
+                <span>标题、小标题、副标题、正文与等宽字体；五色文字与柔和同色系高亮底色。</span>
+              </span>
+            </button>
+
+            <button class="showcase-tab" role="tab" aria-selected="false" data-img="images/format-panel.png" data-caption="键盘位置原地弹出 Aa 格式面板，段落、字符样式、高亮、列表与缩进一触即达">
+              <span class="tab-badge" style="--badge-c: #AF52DE;">B</span>
+              <span class="tab-body">
+                <strong>原生手感 Aa 格式面板</strong>
+                <span>替代输入法位置丝滑展开，不打断输入焦点，随时切换格式与 5 色调色盘。</span>
+              </span>
+            </button>
+
+            <button class="showcase-tab" role="tab" aria-selected="false" data-img="images/note-travel.png" data-caption="正文内嵌高分图片、可编辑网格表格、勾选清单与块引用竖线">
+              <span class="tab-badge" style="--badge-c: #00B5AD;">⊞</span>
+              <span class="tab-body">
+                <strong>图片、表格与勾选清单</strong>
+                <span>支持相册与拍照插图（双指缩放查看）、全屏表格编辑器自由增删行列。</span>
+              </span>
+            </button>
+
+            <button class="showcase-tab" role="tab" aria-selected="false" data-img="images/sketch.png" data-caption="内置全屏手绘涂鸦画板，支持 6 色画笔、橡皮擦、撤销重做，完成后自动裁边插回正文">
+              <span class="tab-badge" style="--badge-c: #FF2D55;">✎</span>
+              <span class="tab-body">
+                <strong>随手画两笔的涂鸦板</strong>
+                <span>矢量笔画顺滑跟手，自动按笔迹范围裁边保存为无损插图嵌入当前段落。</span>
+              </span>
+            </button>
+
+            <button class="showcase-tab" role="tab" aria-selected="false" data-img="images/gallery.png" data-caption="列表与画廊卡片一键切换，配合自定义文件夹、左滑快捷操作与全文高亮搜索">
+              <span class="tab-badge" style="--badge-c: #007AFF;">◫</span>
+              <span class="tab-body">
+                <strong>文件夹、画廊视图与检索</strong>
+                <span>置顶与日期自动分组、多选批量管理、30 天回收站与关键词实时高亮。</span>
+              </span>
+            </button>
+          </div>
+
+          <div class="showcase-preview">
+            <div class="preview-phone">
+              <img id="showcase-img" src="images/note-star.png" alt="富文本排版界面预览" />
+            </div>
+            <p class="preview-caption" id="showcase-caption">多级标题、粗体、橙色高亮、清单勾选与 Fluent 3D 表情自然混排</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bento 特性网格 -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="kicker">FEATURES</p>
+          <h2>为日常记录打磨的每一处细节</h2>
+          <p class="section-sub">去掉云账号、订阅弹窗与臃肿框架，把精力全部留给排版、质感与流畅度。</p>
+        </div>
+
+        <div class="bento-grid">
+          <!-- 卡片 1：富文本色板 -->
+          <article class="bento-card bento-wide reveal">
+            <div class="bento-top">
+              <span class="bento-tag">富文本编辑</span>
+              <h3>全套格式与行首快捷语法</h3>
+              <p>支持标题 / 小标题 / 副标题 / 正文 / 等宽 5 档段落样式，以及粗体、斜体、下划线、删除线、块引用和 8 级缩进。行首输入 <code>- </code>、<code>* </code>、<code>1. </code> 或 <code>[] </code> 即自动转换列表，支持快照级撤销重做与页内查找。</p>
+            </div>
+            <div class="highlight-demo" aria-label="五种文字高亮配色示例">
+              <span class="hl-chip hl-purple">紫色高亮</span>
+              <span class="hl-chip hl-pink">粉色高亮</span>
+              <span class="hl-chip hl-orange">橙色重点</span>
+              <span class="hl-chip hl-mint">薄荷标注</span>
+              <span class="hl-chip hl-blue">蓝色摘录</span>
+            </div>
+          </article>
+
+          <!-- 卡片 2：纯本地离线 -->
+          <article class="bento-card reveal">
+            <div class="bento-icon-wrap" style="--ic-bg: rgba(52, 199, 89, 0.14); --ic-fg: #28A745;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <polyline points="9 12 11 14 15 10"></polyline>
+              </svg>
+            </div>
+            <h3>零联网权限，真正私密</h3>
+            <p><code>AndroidManifest.xml</code> 不声明任何网络权限。没有账号体系、没有埋点上报、没有后台同步，所有文字与图片仅保存在本机 SQLite 数据库与应用私有目录。</p>
+          </article>
+
+          <!-- 卡片 3：字体与 3D 表情 -->
+          <article class="bento-card reveal">
+            <div class="bento-icon-wrap" style="--ic-bg: rgba(227, 168, 15, 0.16); --ic-fg: #D49600;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M8 14s1.5 2 4 2 4-2 4-2"></path>
+                <line x1="9" y1="9" x2="9.01" y2="9"></line>
+                <line x1="15" y1="9" x2="15.01" y2="9"></line>
+              </svg>
+            </div>
+            <h3>HarmonyOS Sans + Inter + 3D 表情</h3>
+            <p>规避版权风险的同时追求接近 iOS 的阅读观感：中文采用 <strong>HarmonyOS Sans SC</strong>，英文数字采用 <strong>Inter</strong>，内置基于 <strong>Fluent Emoji 3D</strong> 构建的彩色位图字体（<code>mmap</code> 内存映射直读），多人组合与国旗无感回退系统表情。</p>
+          </article>
+
+          <!-- 卡片 4：原生性能 -->
+          <article class="bento-card reveal">
+            <div class="bento-icon-wrap" style="--ic-bg: rgba(0, 122, 255, 0.14); --ic-fg: #007AFF;">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+              </svg>
+            </div>
+            <h3>原生内核，长文依旧跟手</h3>
+            <p>界面使用轻量的 Jetpack Compose Foundation（零 Material3 依赖），编辑区基于 Android 原生 <code>EditText</code> + 自定义 <code>Span</code> 实现，只局部刷新变更段落；文档以紧凑二进制 <code>DocCodec</code> 存取，配合 SQLite WAL 模式秒开秒存。</p>
+          </article>
+
+          <!-- 卡片 5：清爽组织与手势 -->
+          <article class="bento-card bento-wide reveal">
+            <div class="bento-split">
+              <div class="bento-top">
+                <span class="bento-tag">组织与效率</span>
+                <h3>Liquid Glass 悬浮交互与完整管理链路</h3>
+                <p>自定义文件夹、置顶备忘录、列表与画廊双视图切换、按编辑日期 / 创建日期 / 标题排序、左滑快捷置顶移动删除、批量多选、30 天自动清理的「最近删除」与闲置附件自动回收，以及跟手顺滑的 Android 预测性返回手势。</p>
+              </div>
+              <div class="mini-pair">
+                <img src="images/swipe.png" alt="左滑快捷操作" loading="lazy" />
+                <img src="images/search.png" alt="全文搜索关键词高亮" loading="lazy" />
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- 全量界面图集 -->
+    <section class="section gallery-section" id="gallery">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="kicker">SCREENSHOTS</p>
+          <h2>更多真实界面截图</h2>
+          <p class="section-sub">全部截图直接来自真机与模拟器运行画面，点击任意卡片可放大浏览。</p>
+        </div>
+
+        <div class="filter-bar reveal" role="tablist" aria-label="截图分类筛选">
+          <button class="filter-pill is-active" data-filter="all" role="tab" aria-selected="true">全部（16）</button>
+          <button class="filter-pill" data-filter="notes" role="tab" aria-selected="false">富文本笔记</button>
+          <button class="filter-pill" data-filter="tools" role="tab" aria-selected="false">编辑与手绘</button>
+          <button class="filter-pill" data-filter="browse" role="tab" aria-selected="false">列表与管理</button>
+        </div>
+
+        <div class="shot-grid" id="shot-grid">
+          <figure class="shot-card reveal" data-cat="notes" data-src="images/note-star.png" data-title="富文本排版与高亮">
+            <div class="shot-frame"><img src="images/note-star.png" alt="富文本排版与高亮" loading="lazy" /></div>
+            <figcaption>富文本排版与高亮</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="tools" data-src="images/format-panel.png" data-title="Aa 格式面板">
+            <div class="shot-frame"><img src="images/format-panel.png" alt="Aa 格式面板" loading="lazy" /></div>
+            <figcaption>Aa 格式面板</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="notes" data-src="images/note-travel.png" data-title="图片、表格与清单">
+            <div class="shot-frame"><img src="images/note-travel.png" alt="图片、表格与清单" loading="lazy" /></div>
+            <figcaption>图片、表格与清单</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="notes" data-src="images/note-meeting.png" data-title="会议纪要与等宽代码">
+            <div class="shot-frame"><img src="images/note-meeting.png" alt="会议纪要与等宽代码" loading="lazy" /></div>
+            <figcaption>会议纪要与等宽代码</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="tools" data-src="images/sketch.png" data-title="手绘涂鸦板">
+            <div class="shot-frame"><img src="images/sketch.png" alt="手绘涂鸦板" loading="lazy" /></div>
+            <figcaption>手绘涂鸦板</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="tools" data-src="images/note-sketch.png" data-title="涂鸦插图效果">
+            <div class="shot-frame"><img src="images/note-sketch.png" alt="涂鸦插图效果" loading="lazy" /></div>
+            <figcaption>涂鸦插图效果</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="notes" data-src="images/note-todo.png" data-title="待办清单与着色">
+            <div class="shot-frame"><img src="images/note-todo.png" alt="待办清单与着色" loading="lazy" /></div>
+            <figcaption>待办清单与着色</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="notes" data-src="images/note-reading.png" data-title="读书笔记与块引用">
+            <div class="shot-frame"><img src="images/note-reading.png" alt="读书笔记与块引用" loading="lazy" /></div>
+            <figcaption>读书笔记与块引用</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="notes" data-src="images/note-recipe.png" data-title="项目符号与编号混排">
+            <div class="shot-frame"><img src="images/note-recipe.png" alt="项目符号与编号混排" loading="lazy" /></div>
+            <figcaption>项目符号与编号混排</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="notes" data-src="images/note-goals.png" data-title="删除线与下划线">
+            <div class="shot-frame"><img src="images/note-goals.png" alt="删除线与下划线" loading="lazy" /></div>
+            <figcaption>删除线与下划线</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="browse" data-src="images/folders.png" data-title="文件夹管理">
+            <div class="shot-frame"><img src="images/folders.png" alt="文件夹管理" loading="lazy" /></div>
+            <figcaption>文件夹管理</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="browse" data-src="images/list.png" data-title="按日期分组列表">
+            <div class="shot-frame"><img src="images/list.png" alt="按日期分组列表" loading="lazy" /></div>
+            <figcaption>按日期分组列表</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="browse" data-src="images/gallery.png" data-title="画廊卡片视图">
+            <div class="shot-frame"><img src="images/gallery.png" alt="画廊卡片视图" loading="lazy" /></div>
+            <figcaption>画廊卡片视图</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="browse" data-src="images/menu.png" data-title="视图与排序菜单">
+            <div class="shot-frame"><img src="images/menu.png" alt="视图与排序菜单" loading="lazy" /></div>
+            <figcaption>视图与排序菜单</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="browse" data-src="images/swipe.png" data-title="左滑快捷操作">
+            <div class="shot-frame"><img src="images/swipe.png" alt="左滑快捷操作" loading="lazy" /></div>
+            <figcaption>左滑快捷操作</figcaption>
+          </figure>
+          <figure class="shot-card reveal" data-cat="browse" data-src="images/search.png" data-title="全文搜索高亮">
+            <div class="shot-frame"><img src="images/search.png" alt="全文搜索高亮" loading="lazy" /></div>
+            <figcaption>全文搜索高亮</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- 深色模式专属展区 -->
+    <section class="dark-showcase" id="darkmode">
+      <div class="container">
+        <div class="dark-head reveal">
+          <p class="kicker kicker-gold">DARK MODE</p>
+          <h2>夜幕之下，同样通透克制</h2>
+          <p class="dark-sub">
+            完整适配系统深浅色切换：纯黑 OLED 底色、柔和提亮的五色高亮底纹、自动反转的表格网格与手绘画板墨色，以及实时同步的状态栏对比度，夜间记录不刺眼。
+          </p>
+        </div>
+        <div class="dark-banner reveal">
+          <img src="images/dark.png" alt="备忘录深色模式四屏预览" loading="lazy" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 技术架构与开源构建 -->
+    <section class="section" id="tech">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="kicker">ARCHITECTURE</p>
+          <h2>轻巧透明的原生技术栈</h2>
+          <p class="section-sub">无第三方富文本黑盒、无 ORM 注解生成、无闭源 SDK，从 UI 到字体构建脚本全部开源可审查。</p>
+        </div>
+
+        <div class="tech-grid reveal">
+          <div class="tech-pills">
+            <div class="tech-item">
+              <span class="tech-k">开发语言与 UI</span>
+              <strong>Kotlin 2.5.0 · Jetpack Compose Foundation</strong>
+              <p>不引入 Material3，全套 Liquid Glass 悬浮栏、弹窗与矢量图标按原味比例手写。</p>
+            </div>
+            <div class="tech-item">
+              <span class="tech-k">富文本引擎</span>
+              <strong>原生 EditText + 自定义 Span</strong>
+              <p>单段落单 <code>ParaSpan</code>，普通打字零全文扫描，附件与表格使用自定义 <code>ReplacementSpan</code>。</p>
+            </div>
+            <div class="tech-item">
+              <span class="tech-k">数据存储</span>
+              <strong>原生 SQLite（WAL）+ DocCodec</strong>
+              <p>轻量二进制序列化配合协程 Flow 响应式查询，写入经串行锁保护，杜绝丢数据与重复建条。</p>
+            </div>
+            <div class="tech-item">
+              <span class="tech-k">表情与字体链</span>
+              <strong>CustomFallbackBuilder + mmap</strong>
+              <p>字体文件在 APK 中未压缩直映内存，<code>tools/emoji/</code> 附带完整 CBDT 字体生成与 HarfBuzz 校验脚本。</p>
+            </div>
+          </div>
+
+          <div class="code-card">
+            <div class="code-head">
+              <div class="code-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+              <span class="code-title">从源码自行编译</span>
+              <button class="copy-btn" type="button" data-copy-target="build-cmd">复制命令</button>
+            </div>
+            <pre><code id="build-cmd">git clone https://github.com/cndichengyu/memo-notes.git
+cd memo-notes
+
+# 可选：按本机 SDK 路径配置环境变量
+cp tools/env.example.sh tools/env.sh
+source tools/env.sh
+
+# 编译正式版 APK（产物位于 app/build/outputs/apk/release/）
+./gradlew assembleRelease</code></pre>
+            <p class="code-foot">环境要求：JDK 21 · Android SDK（compileSdk 37 / targetSdk 36 / minSdk 26）· 内置 Gradle 9.9.2 Wrapper</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 下载区与常见问题 -->
+    <section class="section download-section" id="download">
+      <div class="container">
+        <div class="download-card reveal">
+          <div class="dl-left">
+            <img src="images/icon.png" alt="备忘录图标" class="dl-icon" width="76" height="76" />
+            <div>
+              <div class="dl-title-row">
+                <h2>立即下载 备忘录</h2>
+                <span class="dl-badge" id="dl-version">v1.0.1</span>
+              </div>
+              <p class="dl-meta" id="dl-meta">Android 8.0+ · 约 30.2 MB · 完全免费 · GPL-3.0 开源</p>
+            </div>
+          </div>
+          <div class="dl-actions">
+            <a class="btn-pill btn-gold btn-lg" id="card-dl" href="https://github.com/cndichengyu/memo-notes/releases/download/v1.0.1/memo-notes-v1.0.1.apk">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span id="card-dl-label">下载 memo-notes-v1.0.1.apk</span>
+            </a>
+            <a class="btn-pill btn-glass" href="https://github.com/cndichengyu/memo-notes/releases" target="_blank" rel="noopener noreferrer">
+              查看全部版本与更新日志
+            </a>
+          </div>
+        </div>
+
+        <div class="faq-wrap reveal">
+          <h3 class="faq-heading">常见问题</h3>
+          <div class="faq-list">
+            <details class="faq-item" open>
+              <summary>为什么安装包大小在 30 MB 左右？</summary>
+              <p>应用本身代码十分精简，主要体积来自随包附带的字体与 3D 表情资源：HarmonyOS Sans SC 常规与半粗两个中文字体约 16.9 MB、Fluent Emoji 3D 彩色位图字体约 10.1 MB、Inter 英文可变字体约 1.8 MB。它们以未压缩方式存放在 APK 中，启动时通过系统 <code>mmap</code> 直接映射，不额外占用堆内存。</p>
+            </details>
+            <details class="faq-item">
+              <summary>支持哪些安卓版本？老机型可以使用吗？</summary>
+              <p>最低支持 <strong>Android 8.0（API 26）</strong>。自定义字体回退链与内置 3D 表情依赖 Android 10（API 29）的 <code>CustomFallbackBuilder</code>；Android 8 / 9 设备同样可以正常使用全部编辑与管理功能，文字与表情自动回退至系统默认。</p>
+            </details>
+            <details class="faq-item">
+              <summary>应用会联网或上传我的备忘录吗？</summary>
+              <p>不会。应用清单中未声明 <code>INTERNET</code> 权限，从系统层面无法发起任何网络请求。所有文字、图片、表格与涂鸦均保存在你设备的本地存储中。</p>
+            </details>
+            <details class="faq-item">
+              <summary>为什么内置的是 HarmonyOS Sans、Inter 和 Fluent Emoji？</summary>
+              <p>苹果的苹方字体与 Apple Color Emoji 受版权保护，仅授权在苹果设备上使用。为了在开源项目中兼顾合规与接近的视觉体验，我们选用了允许随应用免费分发的华为 HarmonyOS Sans SC、SIL OFL 1.1 协议的 Inter 字体，以及 MIT 协议的 Microsoft Fluent Emoji 3D。</p>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 页脚 -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="images/icon.png" alt="" width="24" height="24" />
+        <span><strong>备忘录 · Memo Notes</strong> — 代码基于 GPL-3.0 协议开源</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/cndichengyu/memo-notes" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>
+        <a href="https://github.com/cndichengyu/memo-notes/releases" target="_blank" rel="noopener noreferrer">版本发布</a>
+        <a href="https://github.com/cndichengyu/memo-notes/issues" target="_blank" rel="noopener noreferrer">问题反馈</a>
+        <a href="https://github.com/cndichengyu/memo-notes/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPL-3.0 许可</a>
+      </div>
+      <p class="footer-credits">
+        第三方资源声明：中文界面与正文字体采用 <strong>HarmonyOS Sans SC</strong>（遵循 HarmonyOS Sans Fonts License Agreement，随应用原样分发）；英文与数字采用 <strong>Inter</strong>（SIL OFL 1.1）；3D 表情基于 <strong>Microsoft Fluent Emoji</strong>（MIT License）。
+      </p>
+    </div>
+  </footer>
+
+  <!-- 全屏图片灯箱 -->
+  <div class="lightbox" id="lightbox" hidden role="dialog" aria-modal="true" aria-label="截图预览">
+    <button class="lb-close" id="lb-close" type="button" aria-label="关闭预览">✕</button>
+    <button class="lb-nav lb-prev" id="lb-prev" type="button" aria-label="上一张">‹</button>
+    <figure class="lb-figure">
+      <img id="lb-img" src="" alt="" />
+      <figcaption id="lb-cap"></figcaption>
+    </figure>
+    <button class="lb-nav lb-next" id="lb-next" type="button" aria-label="下一张">›</button>
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
