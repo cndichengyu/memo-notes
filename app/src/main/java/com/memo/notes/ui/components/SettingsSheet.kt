@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,16 +25,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.memo.notes.NotesApp
 import com.memo.notes.editor.AppFonts
 import com.memo.notes.security.PrivacyLock
+import com.memo.notes.sync.SyncState
+import com.memo.notes.sync.WebDavSyncManager
 import com.memo.notes.ui.theme.LocalIos
+import kotlinx.coroutines.launch
 
 private sealed interface SettingsSubDialog {
+    data object WebDav : SettingsSubDialog
     data object SetupPrivacy : SettingsSubDialog
     data object SetNewPassword : SettingsSubDialog
     data object ChangePassword : SettingsSubDialog
     data class VerifyForBio(val target: Boolean) : SettingsSubDialog
     data object VerifyForSwitchToDevice : SettingsSubDialog
+    data object ConfirmDisablePrivacy : SettingsSubDialog
+    data object VerifyDisablePrivacyPassword : SettingsSubDialog
     data class Notice(val message: String) : SettingsSubDialog
 }
 
@@ -42,6 +50,7 @@ private sealed interface SettingsSubDialog {
 fun SettingsSheet(onDismiss: () -> Unit) {
     val c = LocalIos.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val supportsCustom = AppFonts.supportsCustomFonts
     val useSysFont = AppFonts.useSystemFont
     val useSysEmoji = AppFonts.useSystemEmoji
@@ -102,6 +111,62 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     }
                     Spacer(Modifier.width(10.dp))
                     IosSwitch(checked = lgOn, onCheckedChange = { LiquidGlass.updateEnabled(it) })
+                }
+            }
+
+            // 云端同步（WebDAV）
+            SettingsSectionLabel("云端同步")
+            Box(Modifier.clip(RoundedCornerShape(22.dp))) {
+                val davCfg = WebDavSyncManager.config
+                val davState = WebDavSyncManager.state
+                val showQuickSync = davCfg.isActive
+                Column {
+                    GroupedRow(
+                        first = true,
+                        last = !showQuickSync,
+                        modifier = Modifier.heightIn(min = 58.dp),
+                        onClick = { sub = SettingsSubDialog.WebDav },
+                    ) {
+                        Icon(Ic.Cloud, c.tint, 22.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                            T("WebDAV 同步", size = 16.sp)
+                            val subtitle = when {
+                                !davCfg.isConfigured -> "支持坚果云、Nextcloud、Alist 与自建网盘"
+                                !davCfg.enabled -> "已暂停（点击重新开启或编辑配置）"
+                                davState is SyncState.Syncing -> davState.stage
+                                davState is SyncState.Error -> "同步失败：${davState.message}"
+                                davState is SyncState.Success -> "${davState.summary} · ${formatSyncTime(davState.at)}"
+                                else -> "已配置：${davCfg.remoteDir}"
+                            }
+                            T(
+                                subtitle,
+                                size = 12.sp,
+                                color = if (davState is SyncState.Error && davCfg.enabled) c.destructive else c.secondary,
+                                maxLines = 1,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Ic.ChevronRight, c.tertiary, 15.dp)
+                    }
+                    if (showQuickSync) {
+                        val busy = WebDavSyncManager.isSyncing
+                        GroupedRow(
+                            first = false,
+                            last = true,
+                            modifier = Modifier.heightIn(min = 52.dp),
+                            onClick = if (busy) null else ({ WebDavSyncManager.launchSync() }),
+                        ) {
+                            Icon(Ic.Sync, if (busy) c.secondary else c.tint, 20.dp)
+                            Spacer(Modifier.width(12.dp))
+                            T(
+                                if (busy) "正在同步…" else "立即同步",
+                                size = 16.sp,
+                                color = if (busy) c.secondary else c.tint,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -169,7 +234,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
                                 T("开启隐私笔记保护", size = 16.sp)
-                                T("支持手机开屏指纹/人脸或独立隐私密码", size = 12.sp, color = c.secondary)
+                                T("未开启时首页隐藏入口；支持指纹/人脸或独立密码", size = 12.sp, color = c.secondary)
                             }
                             Icon(Ic.ChevronRight, c.tertiary, 15.dp)
                         }
@@ -190,7 +255,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         }
                         GroupedRow(
                             first = false,
-                            last = !unlocked,
+                            last = false,
                             modifier = Modifier.heightIn(min = 54.dp),
                             onClick = {
                                 PrivacyLock.authenticateDeviceLock(
@@ -211,14 +276,24 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         if (unlocked) {
                             GroupedRow(
                                 first = false,
-                                last = true,
+                                last = false,
                                 modifier = Modifier.heightIn(min = 54.dp),
                                 onClick = { PrivacyLock.lockAll() },
                             ) {
-                                Icon(Ic.Lock, c.destructive, 22.dp)
+                                Icon(Ic.Lock, c.tint, 22.dp)
                                 Spacer(Modifier.width(12.dp))
-                                T("立即锁定隐私笔记", size = 16.sp, color = c.destructive, modifier = Modifier.weight(1f))
+                                T("立即锁定隐私笔记", size = 16.sp, modifier = Modifier.weight(1f))
                             }
+                        }
+                        GroupedRow(
+                            first = false,
+                            last = true,
+                            modifier = Modifier.heightIn(min = 54.dp),
+                            onClick = { sub = SettingsSubDialog.ConfirmDisablePrivacy },
+                        ) {
+                            Icon(Ic.EyeOff, c.destructive, 20.dp)
+                            Spacer(Modifier.width(12.dp))
+                            T("关闭并隐藏隐私笔记", size = 16.sp, color = c.destructive, modifier = Modifier.weight(1f))
                         }
                     } else {
                         val showBioRow = bioSupported
@@ -226,7 +301,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         val showLockNow = unlocked
                         GroupedRow(
                             first = true,
-                            last = !showBioRow && !showSwitchDevice && !showLockNow,
+                            last = false,
                             modifier = Modifier.heightIn(min = 54.dp),
                             onClick = { sub = SettingsSubDialog.ChangePassword },
                         ) {
@@ -238,7 +313,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         if (showBioRow) {
                             GroupedRow(
                                 first = false,
-                                last = !showSwitchDevice && !showLockNow,
+                                last = false,
                                 modifier = Modifier.heightIn(min = 54.dp),
                                 onClick = {
                                     val next = !bioEnabled
@@ -261,7 +336,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         if (showSwitchDevice) {
                             GroupedRow(
                                 first = false,
-                                last = !showLockNow,
+                                last = false,
                                 modifier = Modifier.heightIn(min = 54.dp),
                                 onClick = { sub = SettingsSubDialog.VerifyForSwitchToDevice },
                             ) {
@@ -277,14 +352,24 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         if (showLockNow) {
                             GroupedRow(
                                 first = false,
-                                last = true,
+                                last = false,
                                 modifier = Modifier.heightIn(min = 54.dp),
                                 onClick = { PrivacyLock.lockAll() },
                             ) {
-                                Icon(Ic.Lock, c.destructive, 22.dp)
+                                Icon(Ic.Lock, c.tint, 22.dp)
                                 Spacer(Modifier.width(12.dp))
-                                T("立即锁定隐私笔记", size = 16.sp, color = c.destructive, modifier = Modifier.weight(1f))
+                                T("立即锁定隐私笔记", size = 16.sp, modifier = Modifier.weight(1f))
                             }
+                        }
+                        GroupedRow(
+                            first = false,
+                            last = true,
+                            modifier = Modifier.heightIn(min = 54.dp),
+                            onClick = { sub = SettingsSubDialog.ConfirmDisablePrivacy },
+                        ) {
+                            Icon(Ic.EyeOff, c.destructive, 20.dp)
+                            Spacer(Modifier.width(12.dp))
+                            T("关闭并隐藏隐私笔记", size = 16.sp, color = c.destructive, modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -295,6 +380,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
 
     when (val s = sub) {
         null -> Unit
+        SettingsSubDialog.WebDav -> WebDavSheet(onDismiss = { sub = null })
         SettingsSubDialog.SetupPrivacy -> PrivacySetupSheet(
             onDismiss = { sub = null },
             onConfigured = { sub = null },
@@ -331,6 +417,46 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     onSuccess = { PrivacyLock.enableDeviceLock(context) },
                     onError = { msg -> if (!msg.isNullOrBlank()) sub = SettingsSubDialog.Notice(msg) },
                 )
+            },
+        )
+        SettingsSubDialog.ConfirmDisablePrivacy -> IosAlert(
+            title = "关闭并隐藏隐私笔记？",
+            message = "关闭后首页将隐藏「隐私笔记」入口，已锁定的备忘录将解除锁定并放回原文件夹。操作前需先验证身份。",
+            onDismiss = { sub = null },
+            buttons = listOf(
+                AlertButton("取消", AlertButton.Kind.Cancel) { sub = null },
+                AlertButton("继续验证", AlertButton.Kind.Destructive) {
+                    sub = null
+                    if (PrivacyLock.usesDeviceLock) {
+                        PrivacyLock.authenticateDeviceLock(
+                            context = context,
+                            title = "关闭隐私笔记保护",
+                            subtitle = "验证手机指纹、人脸或锁屏密码",
+                            unlockSession = false,
+                            onSuccess = {
+                                scope.launch {
+                                    NotesApp.instance.repo.unlockAllLockedNotes()
+                                    PrivacyLock.disable(context)
+                                }
+                            },
+                            onError = { msg -> if (!msg.isNullOrBlank()) sub = SettingsSubDialog.Notice(msg) },
+                        )
+                    } else {
+                        sub = SettingsSubDialog.VerifyDisablePrivacyPassword
+                    }
+                },
+            ),
+        )
+        SettingsSubDialog.VerifyDisablePrivacyPassword -> UnlockSheet(
+            title = "验证密码以关闭保护",
+            autoPromptBiometric = true,
+            onDismiss = { sub = null },
+            onUnlocked = {
+                sub = null
+                scope.launch {
+                    NotesApp.instance.repo.unlockAllLockedNotes()
+                    PrivacyLock.disable(context)
+                }
             },
         )
         is SettingsSubDialog.Notice -> IosAlert(

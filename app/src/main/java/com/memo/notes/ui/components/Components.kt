@@ -178,6 +178,7 @@ fun GlassCircle(
     tint: Color = LocalIos.current.label,
     enabled: Boolean = true,
     overlay: ImageVector? = null,
+    iconModifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val c = LocalIos.current
@@ -194,7 +195,7 @@ fun GlassCircle(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, if (enabled) tint else c.tertiary, iconSize)
+        Icon(icon, if (enabled) tint else c.tertiary, iconSize, iconModifier)
         if (overlay != null) Icon(overlay, c.glass.copy(alpha = 1f), iconSize)
     }
 }

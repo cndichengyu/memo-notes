@@ -2,6 +2,12 @@ package com.memo.notes.ui.folders
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
@@ -37,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -47,6 +54,8 @@ import com.memo.notes.data.Folder
 import com.memo.notes.data.FolderRef
 import com.memo.notes.data.NotesDb
 import com.memo.notes.security.PrivacyLock
+import com.memo.notes.sync.SyncState
+import com.memo.notes.sync.WebDavSyncManager
 import com.memo.notes.ui.LocalIsTop
 import com.memo.notes.ui.Navigator
 import com.memo.notes.ui.Route
@@ -191,7 +200,7 @@ fun FoldersScreen(nav: Navigator) {
                         }
                     }
                 }
-                if (s != null) {
+                if (s != null && (PrivacyLock.isConfigured || s.locked > 0)) {
                     item(key = "privacy_gap") { Spacer(Modifier.height(18.dp)) }
                     item(key = "privacy_vault") {
                         Box(Modifier.padding(horizontal = 16.dp).clip(groupShape(first = true, last = true))) {
@@ -209,10 +218,7 @@ fun FoldersScreen(nav: Navigator) {
                                 Icon(if (PrivacyLock.unlocked) Ic.Unlock else Ic.Lock, c.tint, 26.dp)
                                 Spacer(Modifier.width(16.dp))
                                 T("隐私笔记", size = 17.sp, maxLines = 1, modifier = Modifier.weight(1f))
-                                T(
-                                    if (!PrivacyLock.isConfigured && s.locked == 0) "未开启" else s.locked.toString(),
-                                    size = 16.sp, color = c.secondary,
-                                )
+                                T(s.locked.toString(), size = 16.sp, color = c.secondary)
                                 Spacer(Modifier.width(10.dp))
                                 Icon(Ic.ChevronRight, c.tertiary, 15.dp)
                             }
@@ -224,11 +230,35 @@ fun FoldersScreen(nav: Navigator) {
         }
 
         if (!searching) {
+            val davActive = WebDavSyncManager.config.isActive
+            val davState = WebDavSyncManager.state
+            val davBusy = davState is SyncState.Syncing
+            val syncSpin = if (davBusy) {
+                val inf = rememberInfiniteTransition(label = "syncSpin")
+                inf.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+                    label = "syncRot",
+                ).value
+            } else 0f
             FloatingTopBar(
                 scrolled = scrolled,
                 smallTitle = "文件夹",
                 left = {
                     GlassCircle(Ic.Settings) { showSettings = true }
+                    if (davActive) {
+                        Spacer(Modifier.width(10.dp))
+                        GlassCircle(
+                            icon = Ic.Sync,
+                            tint = when (davState) {
+                                is SyncState.Error -> c.destructive
+                                is SyncState.Syncing -> c.tint
+                                else -> c.label
+                            },
+                            iconModifier = Modifier.rotate(syncSpin),
+                        ) { if (!davBusy) WebDavSyncManager.launchSync() }
+                    }
                 },
                 right = {
                     GlassCircle(Ic.FolderPlus, iconSize = 24.dp, overlay = Ic.PlusSmall) { dialog = FolderDialog.New }

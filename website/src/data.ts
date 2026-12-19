@@ -29,10 +29,10 @@ export const REPO_URL = 'https://github.com/cndichengyu/memo-notes'
 export const RELEASES_URL = `${REPO_URL}/releases`
 export const ISSUES_URL = `${REPO_URL}/issues`
 export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`
-export const DEFAULT_VERSION = 'v1.2.0'
-export const DEFAULT_APK_NAME = 'memo-notes-v1.2.0.apk'
+export const DEFAULT_VERSION = 'v1.3.0'
+export const DEFAULT_APK_NAME = 'memo-notes-v1.3.0.apk'
 export const DEFAULT_APK_URL = `${REPO_URL}/releases/download/${DEFAULT_VERSION}/${DEFAULT_APK_NAME}`
-export const DEFAULT_APK_SIZE = '28.8 MB'
+export const DEFAULT_APK_SIZE = '29.0 MB'
 
 export const NAV_SECTIONS: readonly NavSection[] = [
   { value: 'showcase', label: '交互体验' },
@@ -120,7 +120,7 @@ export const SHOTS: readonly ShotItem[] = [
 export const FAQ_ITEMS: FaqItem[] = [
   {
     value: 'size',
-    title: '为什么安装包大小在 28 MB 左右？',
+    title: '为什么安装包大小在 29 MB 左右？',
     content: '应用本身十分精简，主要体积来自随包内置的精美中英文字体（HarmonyOS Sans 与 Inter）以及一整套高清渐变表情资源。内置资源可做到即装即用、无需联网下载，同时你也可以在设置中随时切换为手机系统自带字体或系统表情。',
   },
   {
@@ -130,8 +130,8 @@ export const FAQ_ITEMS: FaqItem[] = [
   },
   {
     value: 'privacy',
-    title: '应用会联网或上传我的备忘录吗？',
-    content: '不会。应用完全不申请联网权限，从系统层面无法连接网络，也没有任何账号登录、云端上传或统计追踪，你的所有记录和隐私笔记密码都只保留在自己的手机里。',
+    title: '应用会上传我的备忘录吗？支持多设备同步吗？',
+    content: '应用默认完全离线运行，没有官方服务器、账号登录、广告或统计追踪。如需多设备同步，可在设置中主动配置自己的 WebDAV 网盘（支持坚果云、Nextcloud、Alist 与家庭 NAS），数据只在你的设备与个人网盘之间直连同步；隐私笔记默认仅留在本机，未开启时首页自动隐藏。',
   },
   {
     value: 'fonts',

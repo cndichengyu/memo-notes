@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         PrivacyLock.onAppResume()
+        com.memo.notes.sync.WebDavSyncManager.triggerOnForeground()
     }
 
     override fun onStop() {

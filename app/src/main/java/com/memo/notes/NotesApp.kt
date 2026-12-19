@@ -33,7 +33,9 @@ class NotesApp : Application() {
         com.memo.notes.editor.AppFonts.init(this)
         com.memo.notes.security.PrivacyLock.init(this)
         com.memo.notes.ui.components.LiquidGlass.init(this)
+        com.memo.notes.sync.WebDavSyncManager.init(this)
         repo = NotesRepository(this)
+        repo.onLocalMutation = { com.memo.notes.sync.WebDavSyncManager.notifyLocalChange() }
         attachments = AttachmentStore(this)
         appScope.launch(Dispatchers.IO) {
             repo.purgeOldTrash()
@@ -42,6 +44,7 @@ class NotesApp : Application() {
                 if (repo.noteCount() == 0) seedWelcome()
                 prefs.edit().putBoolean("seeded", true).apply()
             }
+            com.memo.notes.sync.WebDavSyncManager.triggerOnForeground()
         }
     }
 

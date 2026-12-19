@@ -68,6 +68,38 @@ class AttachmentStore(private val context: Context) {
         result
     }
 
+    /** 保存从 WebDAV 下载的附件字节并自动生成列表/画廊缩略图 */
+    fun saveRemoteBytes(name: String, bytes: ByteArray) {
+        // 防路径穿越：只允许纯文件名
+        val safe = File(name).name
+        if (safe.isEmpty() || safe != name || safe.contains("..")) return
+        val target = file(safe)
+        val tmp = File(dir, "$safe.tmp")
+        FileOutputStream(tmp).use { it.write(bytes) }
+        if (!tmp.renameTo(target)) {
+            target.writeBytes(bytes)
+            tmp.delete()
+        }
+        runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                var sample = 1
+                while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= THUMB_DIM) sample *= 2
+                val decoded = BitmapFactory.decodeByteArray(
+                    bytes, 0, bytes.size,
+                    BitmapFactory.Options().apply { inSampleSize = sample }
+                ) ?: return@runCatching
+                val t = scaleToMax(decoded, THUMB_DIM)
+                val fmt = if (safe.endsWith(".png", ignoreCase = true)) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                val q = if (fmt == Bitmap.CompressFormat.PNG) 100 else 80
+                FileOutputStream(thumb(safe)).use { t.compress(fmt, q, it) }
+                if (t !== decoded) t.recycle()
+                decoded.recycle()
+            }
+        }
+    }
+
     /** 删除不再被任何备忘录引用的附件 */
     fun gc(referenced: Set<String>) {
         val cutoff = System.currentTimeMillis() - 24L * 3600 * 1000

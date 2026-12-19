@@ -3,6 +3,7 @@ package com.memo.notes.data
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
 import com.memo.notes.doc.DocCodec
 import com.memo.notes.doc.ImageAttachment
 import com.memo.notes.doc.NoteDoc
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import java.util.UUID
 
 /**
  * 所有数据库读写都在 IO 线程。写入后递增 [version]，各个查询 Flow 自动刷新。
@@ -23,8 +25,13 @@ class NotesRepository(context: Context) {
     private val db get() = helper.writableDatabase
     private val version = MutableStateFlow(0L)
 
-    private fun bump() {
+    /** 本地用户变更回调（供 WebDAV 自动同步防抖触发；远端拉取写回时不触发） */
+    @Volatile
+    var onLocalMutation: (() -> Unit)? = null
+
+    private fun bump(local: Boolean = true) {
         version.value = version.value + 1
+        if (local) onLocalMutation?.invoke()
     }
 
     // ---------------------------------------------------------------- 查询
@@ -170,6 +177,7 @@ class NotesRepository(context: Context) {
                 put("body", body)
                 put("thumb", images.firstOrNull()?.file)
                 put("has_check", if (sum.hasCheck) 1 else 0)
+                put("updated_at", now)
                 if (touch) put("modified", now)
             }
             val database = db
@@ -180,6 +188,7 @@ class NotesRepository(context: Context) {
                     cv.put("created", now)
                     cv.put("modified", now)
                     cv.put("locked", if (locked) 1 else 0)
+                    cv.put("sync_id", UUID.randomUUID().toString())
                     database.insert("notes", null, cv)
                 } else {
                     database.update("notes", cv, "id = ?", arrayOf(id.toString()))
@@ -197,7 +206,7 @@ class NotesRepository(context: Context) {
             } finally {
                 database.endTransaction()
             }
-            bump()
+            bump(local = true)
             result
         }
 
@@ -205,73 +214,123 @@ class NotesRepository(context: Context) {
 
     suspend fun setLocked(id: Long, locked: Boolean) = update(id) { put("locked", if (locked) 1 else 0) }
 
+    /** 关闭隐私笔记保护时，将所有锁定笔记安全解除锁定并归入普通文件夹 */
+    suspend fun unlockAllLockedNotes() = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val count = db.update(
+            "notes",
+            ContentValues().apply {
+                put("locked", 0)
+                put("updated_at", now)
+            },
+            "locked != 0",
+            null,
+        )
+        if (count > 0) bump(local = true)
+    }
+
     suspend fun move(id: Long, folderId: Long) = update(id) { put("folder_id", folderId) }
 
     suspend fun trash(id: Long) = update(id) { put("deleted", System.currentTimeMillis()) }
 
     suspend fun restore(id: Long) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
         // 原文件夹已删除则恢复到默认“备忘录”
         db.execSQL(
-            """UPDATE notes SET deleted = NULL,
+            """UPDATE notes SET deleted = NULL, updated_at = ?,
                folder_id = CASE WHEN EXISTS(SELECT 1 FROM folders WHERE id = notes.folder_id) THEN folder_id ELSE ${NotesDb.DEFAULT_FOLDER_ID} END
                WHERE id = ?""",
-            arrayOf<Any>(id)
+            arrayOf<Any>(now, id)
         )
-        bump()
+        bump(local = true)
     }
 
     suspend fun deleteForever(id: Long) = withContext(Dispatchers.IO) {
-        db.delete("note_files", "note_id = ?", arrayOf(id.toString()))
-        db.delete("notes", "id = ?", arrayOf(id.toString()))
-        bump()
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            db.rawQuery("SELECT sync_id FROM notes WHERE id = ?", arrayOf(id.toString())).use { c ->
+                if (c.moveToFirst()) recordTombstone(db, "note", c.getString(0), now)
+            }
+            db.delete("note_files", "note_id = ?", arrayOf(id.toString()))
+            db.delete("notes", "id = ?", arrayOf(id.toString()))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        bump(local = true)
     }
 
     suspend fun emptyTrash() = withContext(Dispatchers.IO) {
-        db.execSQL("DELETE FROM note_files WHERE note_id IN (SELECT id FROM notes WHERE deleted IS NOT NULL)")
-        db.execSQL("DELETE FROM notes WHERE deleted IS NOT NULL")
-        bump()
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            db.rawQuery("SELECT sync_id FROM notes WHERE deleted IS NOT NULL", null).use { c ->
+                while (c.moveToNext()) recordTombstone(db, "note", c.getString(0), now)
+            }
+            db.execSQL("DELETE FROM note_files WHERE note_id IN (SELECT id FROM notes WHERE deleted IS NOT NULL)")
+            db.execSQL("DELETE FROM notes WHERE deleted IS NOT NULL")
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        bump(local = true)
     }
 
     private suspend fun update(id: Long, block: ContentValues.() -> Unit) = withContext(Dispatchers.IO) {
-        db.update("notes", ContentValues().apply(block), "id = ?", arrayOf(id.toString()))
-        bump()
+        val cv = ContentValues().apply {
+            block()
+            put("updated_at", System.currentTimeMillis())
+        }
+        db.update("notes", cv, "id = ?", arrayOf(id.toString()))
+        bump(local = true)
     }
 
     suspend fun createFolder(name: String): Long = withContext(Dispatchers.IO) {
         val sort = db.rawQuery("SELECT COALESCE(MAX(sort), 0) + 1 FROM folders", null).use {
             if (it.moveToFirst()) it.getInt(0) else 1
         }
+        val now = System.currentTimeMillis()
         db.insert("folders", null, ContentValues().apply {
             put("name", name)
             put("sort", sort)
-            put("created", System.currentTimeMillis())
-        }).also { bump() }
+            put("created", now)
+            put("sync_id", UUID.randomUUID().toString())
+            put("updated_at", now)
+        }).also { bump(local = true) }
     }
 
     suspend fun renameFolder(id: Long, name: String) = withContext(Dispatchers.IO) {
-        db.update("folders", ContentValues().apply { put("name", name) }, "id = ?", arrayOf(id.toString()))
-        bump()
+        db.update("folders", ContentValues().apply {
+            put("name", name)
+            put("updated_at", System.currentTimeMillis())
+        }, "id = ?", arrayOf(id.toString()))
+        bump(local = true)
     }
 
     /** 删除文件夹：未锁定的备忘录移到“最近删除”；已锁定的隐私笔记改挂到默认文件夹而不误删 */
     suspend fun deleteFolder(id: Long) = withContext(Dispatchers.IO) {
         if (id == NotesDb.DEFAULT_FOLDER_ID) return@withContext
+        val now = System.currentTimeMillis()
         db.beginTransaction()
         try {
+            db.rawQuery("SELECT sync_id FROM folders WHERE id = ?", arrayOf(id.toString())).use { c ->
+                if (c.moveToFirst()) recordTombstone(db, "folder", c.getString(0), now)
+            }
             db.execSQL(
-                "UPDATE notes SET folder_id = ${NotesDb.DEFAULT_FOLDER_ID} WHERE folder_id = ? AND locked != 0 AND deleted IS NULL",
-                arrayOf<Any>(id)
+                "UPDATE notes SET folder_id = ${NotesDb.DEFAULT_FOLDER_ID}, updated_at = ? WHERE folder_id = ? AND locked != 0 AND deleted IS NULL",
+                arrayOf<Any>(now, id)
             )
             db.execSQL(
-                "UPDATE notes SET deleted = ? WHERE folder_id = ? AND locked = 0 AND deleted IS NULL",
-                arrayOf<Any>(System.currentTimeMillis(), id)
+                "UPDATE notes SET deleted = ?, updated_at = ? WHERE folder_id = ? AND locked = 0 AND deleted IS NULL",
+                arrayOf<Any>(now, now, id)
             )
             db.delete("folders", "id = ?", arrayOf(id.toString()))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
-        bump()
+        bump(local = true)
     }
 
     suspend fun folderNameTaken(name: String, exceptId: Long? = null): Boolean = withContext(Dispatchers.IO) {
@@ -281,15 +340,31 @@ class NotesRepository(context: Context) {
         ).use { it.moveToFirst() }
     }
 
-    /** 启动时清理：超过 30 天的已删除备忘录 */
+    /** 启动时清理：超过 30 天的已删除备忘录，以及超过 90 天的同步墓碑 */
     suspend fun purgeOldTrash() = withContext(Dispatchers.IO) {
-        val cutoff = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
-        db.execSQL(
-            "DELETE FROM note_files WHERE note_id IN (SELECT id FROM notes WHERE deleted IS NOT NULL AND deleted < ?)",
-            arrayOf<Any>(cutoff)
-        )
-        db.execSQL("DELETE FROM notes WHERE deleted IS NOT NULL AND deleted < ?", arrayOf<Any>(cutoff))
-        bump()
+        val now = System.currentTimeMillis()
+        val cutoff = now - 30L * 24 * 3600 * 1000
+        val tombstoneCutoff = now - 90L * 24 * 3600 * 1000
+        var removedAny = false
+        db.beginTransaction()
+        try {
+            db.rawQuery("SELECT sync_id FROM notes WHERE deleted IS NOT NULL AND deleted < ?", arrayOf(cutoff.toString())).use { c ->
+                while (c.moveToNext()) {
+                    recordTombstone(db, "note", c.getString(0), now)
+                    removedAny = true
+                }
+            }
+            db.execSQL(
+                "DELETE FROM note_files WHERE note_id IN (SELECT id FROM notes WHERE deleted IS NOT NULL AND deleted < ?)",
+                arrayOf<Any>(cutoff)
+            )
+            db.execSQL("DELETE FROM notes WHERE deleted IS NOT NULL AND deleted < ?", arrayOf<Any>(cutoff))
+            db.execSQL("DELETE FROM sync_tombstones WHERE deleted_at < ?", arrayOf<Any>(tombstoneCutoff))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (removedAny) bump(local = false)
     }
 
     suspend fun referencedFiles(): Set<String> = withContext(Dispatchers.IO) {
@@ -303,4 +378,281 @@ class NotesRepository(context: Context) {
     }
 
     fun encode(doc: NoteDoc): ByteArray = DocCodec.encode(doc)
+
+    // ---------------------------------------------------------------- WebDAV 同步专用读写
+
+    data class SyncFolderRow(
+        val localId: Long,
+        val syncId: String,
+        val name: String,
+        val sort: Int,
+        val created: Long,
+        val updatedAt: Long,
+    )
+
+    data class SyncNoteRow(
+        val localId: Long,
+        val syncId: String,
+        val folderSyncId: String,
+        val body: ByteArray,
+        val created: Long,
+        val modified: Long,
+        val updatedAt: Long,
+        val pinned: Boolean,
+        val deleted: Long?,
+        val locked: Boolean,
+        val files: List<String>,
+    )
+
+    data class SyncTombstoneRow(
+        val kind: String,
+        val syncId: String,
+        val deletedAt: Long,
+    )
+
+    data class SyncLocalSnapshot(
+        val folders: List<SyncFolderRow>,
+        val notes: List<SyncNoteRow>,
+        val tombstones: List<SyncTombstoneRow>,
+    )
+
+    data class RemoteFolderUpsert(
+        val syncId: String,
+        val name: String,
+        val sort: Int,
+        val created: Long,
+        val updatedAt: Long,
+    )
+
+    data class RemoteNoteUpsert(
+        val syncId: String,
+        val folderSyncId: String,
+        val body: ByteArray,
+        val created: Long,
+        val modified: Long,
+        val updatedAt: Long,
+        val pinned: Boolean,
+        val deleted: Long?,
+        val locked: Boolean,
+    )
+
+    /** 读取本地完整同步快照（在单次事务中保持文件夹、笔记、附件与墓碑一致性） */
+    suspend fun snapshotForSync(): SyncLocalSnapshot = withContext(Dispatchers.IO) {
+        val database = db
+        val folders = ArrayList<SyncFolderRow>()
+        val folderSyncById = HashMap<Long, String>()
+        val filesByNoteId = HashMap<Long, MutableList<String>>()
+        val notes = ArrayList<SyncNoteRow>()
+        val tombstones = ArrayList<SyncTombstoneRow>()
+
+        database.beginTransactionNonExclusive()
+        try {
+            database.rawQuery("SELECT id, sync_id, name, sort, created, updated_at FROM folders", null).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val sid = c.getString(1) ?: if (id == NotesDb.DEFAULT_FOLDER_ID) NotesDb.DEFAULT_FOLDER_SYNC_ID else UUID.randomUUID().toString()
+                    folderSyncById[id] = sid
+                    folders += SyncFolderRow(id, sid, c.getString(2), c.getInt(3), c.getLong(4), c.getLong(5))
+                }
+            }
+            database.rawQuery("SELECT note_id, file FROM note_files", null).use { c ->
+                while (c.moveToNext()) {
+                    filesByNoteId.getOrPut(c.getLong(0)) { ArrayList() } += c.getString(1)
+                }
+            }
+            database.rawQuery(
+                "SELECT id, sync_id, folder_id, body, created, modified, updated_at, pinned, deleted, locked FROM notes",
+                null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val sid = c.getString(1) ?: UUID.randomUUID().toString()
+                    val fSid = folderSyncById[c.getLong(2)] ?: NotesDb.DEFAULT_FOLDER_SYNC_ID
+                    val body = c.getBlob(3) ?: ByteArray(0)
+                    val created = c.getLong(4)
+                    val modified = c.getLong(5)
+                    val updatedAt = c.getLong(6).let { if (it > 0L) it else modified }
+                    notes += SyncNoteRow(
+                        localId = id,
+                        syncId = sid,
+                        folderSyncId = fSid,
+                        body = body,
+                        created = created,
+                        modified = modified,
+                        updatedAt = updatedAt,
+                        pinned = c.getInt(7) != 0,
+                        deleted = if (c.isNull(8)) null else c.getLong(8),
+                        locked = c.getInt(9) != 0,
+                        files = filesByNoteId[id].orEmpty(),
+                    )
+                }
+            }
+            database.rawQuery("SELECT kind, sync_id, deleted_at FROM sync_tombstones", null).use { c ->
+                while (c.moveToNext()) {
+                    tombstones += SyncTombstoneRow(c.getString(0), c.getString(1), c.getLong(2))
+                }
+            }
+        } finally {
+            database.endTransaction()
+        }
+        SyncLocalSnapshot(folders, notes, tombstones)
+    }
+
+    /** 将 WebDAV 双向合并结果原子写入本地数据库（不触发自动同步回环） */
+    suspend fun applySyncChanges(
+        folderSyncRemaps: Map<String, String>,
+        folderUpserts: List<RemoteFolderUpsert>,
+        folderDeletes: Set<String>,
+        noteUpserts: List<RemoteNoteUpsert>,
+        noteDeletes: Set<String>,
+        tombstoneUpserts: List<SyncTombstoneRow>,
+    ) = withContext(Dispatchers.IO) {
+        val database = db
+        val now = System.currentTimeMillis()
+        val tombstoneCutoff = now - 90L * 24 * 3600 * 1000
+        var changed = false
+
+        database.beginTransaction()
+        try {
+            // 1. 同名文件夹首次合并时的 sync_id 对齐
+            for ((oldSid, newSid) in folderSyncRemaps) {
+                if (oldSid == newSid || oldSid == NotesDb.DEFAULT_FOLDER_SYNC_ID) continue
+                val exists = database.rawQuery("SELECT 1 FROM folders WHERE sync_id = ?", arrayOf(newSid)).use { it.moveToFirst() }
+                if (!exists) {
+                    val rows = database.update("folders", ContentValues().apply { put("sync_id", newSid) }, "sync_id = ?", arrayOf(oldSid))
+                    if (rows > 0) changed = true
+                }
+            }
+
+            // 2. 文件夹新增 / 更新
+            for (f in folderUpserts) {
+                val existingId = database.rawQuery("SELECT id FROM folders WHERE sync_id = ?", arrayOf(f.syncId)).use {
+                    if (it.moveToFirst()) it.getLong(0) else null
+                }
+                if (existingId != null) {
+                    database.update("folders", ContentValues().apply {
+                        put("name", f.name)
+                        put("sort", f.sort)
+                        put("updated_at", f.updatedAt)
+                    }, "id = ?", arrayOf(existingId.toString()))
+                } else if (f.syncId == NotesDb.DEFAULT_FOLDER_SYNC_ID) {
+                    database.update("folders", ContentValues().apply {
+                        put("name", f.name)
+                        put("sort", f.sort)
+                        put("updated_at", f.updatedAt)
+                    }, "id = ?", arrayOf(NotesDb.DEFAULT_FOLDER_ID.toString()))
+                } else {
+                    database.insert("folders", null, ContentValues().apply {
+                        put("name", f.name)
+                        put("sort", f.sort)
+                        put("created", f.created)
+                        put("sync_id", f.syncId)
+                        put("updated_at", f.updatedAt)
+                    })
+                }
+                changed = true
+            }
+
+            // 建立 sync_id -> localId 映射供笔记归属使用
+            val folderIdBySync = HashMap<String, Long>()
+            database.rawQuery("SELECT id, sync_id FROM folders", null).use { c ->
+                while (c.moveToNext()) {
+                    val sid = c.getString(1)
+                    if (sid != null) folderIdBySync[sid] = c.getLong(0)
+                }
+            }
+
+            // 3. 删除墓碑标记的文件夹（确保不会误删默认文件夹与隐私笔记）
+            for (sid in folderDeletes) {
+                if (sid == NotesDb.DEFAULT_FOLDER_SYNC_ID) continue
+                val localId = folderIdBySync[sid] ?: continue
+                if (localId == NotesDb.DEFAULT_FOLDER_ID) continue
+                database.execSQL(
+                    "UPDATE notes SET folder_id = ${NotesDb.DEFAULT_FOLDER_ID} WHERE folder_id = ?",
+                    arrayOf<Any>(localId)
+                )
+                database.delete("folders", "id = ?", arrayOf(localId.toString()))
+                folderIdBySync.remove(sid)
+                changed = true
+            }
+
+            // 4. 笔记新增 / 更新（同时重建标题/摘要/纯文本检索索引与附件表）
+            for (n in noteUpserts) {
+                val doc = DocCodec.decode(n.body)
+                val sum = doc.summary()
+                val images = doc.attachments.filterIsInstance<ImageAttachment>()
+                val folderId = folderIdBySync[n.folderSyncId] ?: NotesDb.DEFAULT_FOLDER_ID
+                val cv = ContentValues().apply {
+                    put("folder_id", folderId)
+                    put("title", sum.title)
+                    put("snippet", sum.snippet)
+                    put("plain", sum.plain)
+                    put("body", n.body)
+                    put("created", n.created)
+                    put("modified", n.modified)
+                    put("updated_at", n.updatedAt)
+                    put("pinned", if (n.pinned) 1 else 0)
+                    if (n.deleted != null) put("deleted", n.deleted) else putNull("deleted")
+                    put("thumb", images.firstOrNull()?.file)
+                    put("has_check", if (sum.hasCheck) 1 else 0)
+                    put("locked", if (n.locked) 1 else 0)
+                    put("sync_id", n.syncId)
+                }
+                val existingId = database.rawQuery("SELECT id FROM notes WHERE sync_id = ?", arrayOf(n.syncId)).use {
+                    if (it.moveToFirst()) it.getLong(0) else null
+                }
+                val noteId = if (existingId != null) {
+                    database.update("notes", cv, "id = ?", arrayOf(existingId.toString()))
+                    existingId
+                } else {
+                    database.insert("notes", null, cv)
+                }
+                database.delete("note_files", "note_id = ?", arrayOf(noteId.toString()))
+                for (img in images) {
+                    database.insert("note_files", null, ContentValues().apply {
+                        put("note_id", noteId)
+                        put("file", img.file)
+                    })
+                }
+                changed = true
+            }
+
+            // 5. 永久删除墓碑标记的笔记
+            for (sid in noteDeletes) {
+                val existingId = database.rawQuery("SELECT id FROM notes WHERE sync_id = ?", arrayOf(sid)).use {
+                    if (it.moveToFirst()) it.getLong(0) else null
+                } ?: continue
+                database.delete("note_files", "note_id = ?", arrayOf(existingId.toString()))
+                database.delete("notes", "id = ?", arrayOf(existingId.toString()))
+                changed = true
+            }
+
+            // 6. 合并墓碑记录并清理过期墓碑
+            for (t in tombstoneUpserts) {
+                if (t.deletedAt >= tombstoneCutoff) {
+                    recordTombstone(database, t.kind, t.syncId, t.deletedAt)
+                }
+            }
+            database.execSQL("DELETE FROM sync_tombstones WHERE deleted_at < ?", arrayOf<Any>(tombstoneCutoff))
+
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+        if (changed) bump(local = false)
+    }
+
+    private fun recordTombstone(database: SQLiteDatabase, kind: String, syncId: String?, deletedAt: Long) {
+        if (syncId.isNullOrBlank()) return
+        database.insertWithOnConflict(
+            "sync_tombstones",
+            null,
+            ContentValues().apply {
+                put("kind", kind)
+                put("sync_id", syncId)
+                put("deleted_at", deletedAt)
+            },
+            SQLiteDatabase.CONFLICT_REPLACE,
+        )
+    }
 }

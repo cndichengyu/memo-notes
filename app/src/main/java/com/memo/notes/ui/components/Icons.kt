@@ -423,4 +423,22 @@ object Ic {
         moveTo(10.2f, 5.2f); arcTo(10.5f, 8.5f, 0f, false, true, 21.2f, 12f)
         arcTo(10.5f, 8.5f, 0f, false, true, 19.6f, 14.8f)
     }
+
+    val Cloud = icon("cloud", 1.8f) {
+        moveTo(7.2f, 18.2f)
+        lineTo(17.2f, 18.2f)
+        arcTo(3.8f, 3.8f, 0f, false, false, 17.8f, 10.7f)
+        arcTo(5.2f, 5.2f, 0f, false, false, 7.8f, 9.2f)
+        arcTo(4.4f, 4.4f, 0f, false, false, 7.2f, 18.2f)
+        close()
+    }
+
+    val Sync = icon("sync", 1.8f) {
+        moveTo(19f, 8.2f)
+        arcTo(7.4f, 7.4f, 0f, false, false, 6.2f, 7.4f)
+        moveTo(19f, 4.2f); lineTo(19f, 8.4f); lineTo(14.8f, 8.4f)
+        moveTo(5f, 15.8f)
+        arcTo(7.4f, 7.4f, 0f, false, false, 17.8f, 16.6f)
+        moveTo(5f, 19.8f); lineTo(5f, 15.6f); lineTo(9.2f, 15.6f)
+    }
 }

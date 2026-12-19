@@ -1,0 +1,815 @@
+package com.memo.notes.sync
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.memo.notes.NotesApp
+import com.memo.notes.data.NotesDb
+import com.memo.notes.data.NotesRepository
+import com.memo.notes.doc.CharRun
+import com.memo.notes.doc.DocCodec
+import com.memo.notes.doc.ImageAttachment
+import com.memo.notes.doc.NoteDoc
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.UUID
+
+sealed interface SyncState {
+    data object Idle : SyncState
+    data class Syncing(val stage: String = "正在同步…") : SyncState
+    data class Success(val summary: String, val at: Long) : SyncState
+    data class Error(val message: String, val at: Long) : SyncState
+}
+
+/**
+ * WebDAV 双向增量同步引擎：
+ * - 单次拉取 `manifest.json` 对比 `sync_id + updated_at + sha256(body)`，仅增量传输变更的笔记与附件；
+ * - 远端与本地同篇笔记在两次同步间均有不同内容修改时，保留较新版本并自动生成「同步冲突副本」，绝不静默丢稿；
+ * - 永久删除与删文件夹通过墓碑记录双向传播，避免旧设备反复复活已删内容；
+ * - 隐私笔记同步默认关闭，可在设置中按需开启。
+ */
+object WebDavSyncManager {
+    private const val MANIFEST_VERSION = 1
+    private const val MANIFEST_FILE = "manifest.json"
+    private const val AUTO_DEBOUNCE_MS = 5_000L
+    private const val RESUME_MIN_INTERVAL_MS = 30_000L
+
+    var config by mutableStateOf(WebDavConfig())
+        private set
+
+    var state by mutableStateOf<SyncState>(SyncState.Idle)
+        private set
+
+    var lastSyncedAt by mutableLongStateOf(0L)
+        private set
+
+    var lastSummary by mutableStateOf("")
+        private set
+
+    val isSyncing: Boolean get() = state is SyncState.Syncing
+
+    private val syncMutex = Mutex()
+    private var debounceJob: Job? = null
+    private var pendingResync = false
+    private var lastAutoAttemptElapsed = 0L
+
+    fun init(context: Context) {
+        val ctx = context.applicationContext
+        config = WebDavPrefs.load(ctx)
+        lastSyncedAt = WebDavPrefs.loadLastSyncAt(ctx)
+        lastSummary = WebDavPrefs.loadLastSummary(ctx)
+        state = if (lastSyncedAt > 0L && lastSummary.isNotEmpty()) {
+            SyncState.Success(lastSummary, lastSyncedAt)
+        } else {
+            SyncState.Idle
+        }
+    }
+
+    fun saveConfig(context: Context, next: WebDavConfig) {
+        val ctx = context.applicationContext
+        val clean = next.copy(
+            serverUrl = next.serverUrl.trim(),
+            remoteDir = next.remoteDir.trim().ifBlank { WebDavConfig.DEFAULT_REMOTE_DIR },
+            username = next.username.trim(),
+        )
+        config = clean
+        WebDavPrefs.save(ctx, clean)
+        if (!clean.isActive) {
+            debounceJob?.cancel()
+            if (state is SyncState.Error) state = SyncState.Idle
+        }
+    }
+
+    fun disconnect(context: Context) {
+        debounceJob?.cancel()
+        pendingResync = false
+        WebDavPrefs.clear(context)
+        config = WebDavConfig()
+        lastSyncedAt = 0L
+        lastSummary = ""
+        state = SyncState.Idle
+    }
+
+    /** 测试服务器连通性、账号密码与目录权限（不修改本地数据） */
+    suspend fun testConnection(candidate: WebDavConfig): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val clean = candidate.copy(
+                serverUrl = candidate.serverUrl.trim(),
+                remoteDir = candidate.remoteDir.trim().ifBlank { WebDavConfig.DEFAULT_REMOTE_DIR },
+                username = candidate.username.trim(),
+            )
+            if (clean.serverUrl.isBlank()) throw WebDavException(0, "请填写 WebDAV 服务器地址")
+            if (clean.username.isBlank()) throw WebDavException(0, "请填写账号")
+            if (clean.password.isBlank()) throw WebDavException(0, "请填写密码或应用密码")
+            WebDavClient(clean).testConnection()
+            "连接成功，同步目录「${clean.remoteDirSegments().joinToString("/").ifEmpty { "/" }}」已就绪"
+        }
+    }
+
+    /** 本地发生编辑/新建/移动/删除时触发防抖自动同步 */
+    fun notifyLocalChange() {
+        val cfg = config
+        if (!cfg.isActive || !cfg.autoSync) return
+        if (syncMutex.isLocked) {
+            pendingResync = true
+            return
+        }
+        debounceJob?.cancel()
+        debounceJob = NotesApp.instance.appScope.launch {
+            delay(AUTO_DEBOUNCE_MS)
+            syncNow(silent = true)
+        }
+    }
+
+    /** 应用启动或回到前台时按节流自动同步 */
+    fun triggerOnForeground() {
+        val cfg = config
+        if (!cfg.isActive || !cfg.autoSync) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastAutoAttemptElapsed < RESUME_MIN_INTERVAL_MS) return
+        lastAutoAttemptElapsed = now
+        NotesApp.instance.appScope.launch {
+            syncNow(silent = true)
+        }
+    }
+
+    /** 手动或后台触发一次完整双向增量同步 */
+    fun launchSync(silent: Boolean = false) {
+        NotesApp.instance.appScope.launch { syncNow(silent = silent) }
+    }
+
+    suspend fun syncNow(silent: Boolean = false): Result<String> {
+        val app = NotesApp.instance
+        val cfg = config
+        if (!cfg.isActive) {
+            val err = WebDavException(0, "尚未开启或配置 WebDAV 同步")
+            if (!silent) state = SyncState.Error(err.userMessage, System.currentTimeMillis())
+            return Result.failure(err)
+        }
+        if (!hasNetwork(app)) {
+            val err = WebDavException(0, "当前无可用网络连接")
+            if (!silent) state = SyncState.Error(err.userMessage, System.currentTimeMillis())
+            return Result.failure(err)
+        }
+
+        return syncMutex.withLock {
+            pendingResync = false
+            debounceJob?.cancel()
+            state = SyncState.Syncing("正在连接 WebDAV…")
+            val result = withContext(Dispatchers.IO) {
+                runCatching { performTwoWaySync(app, cfg) }
+            }
+            result.fold(
+                onSuccess = { summary ->
+                    val doneAt = System.currentTimeMillis()
+                    lastSyncedAt = doneAt
+                    lastSummary = summary
+                    WebDavPrefs.saveLastSync(app, doneAt, summary)
+                    state = SyncState.Success(summary, doneAt)
+                    Result.success(summary)
+                },
+                onFailure = { e ->
+                    if (e is CancellationException) throw e
+                    val msg = (e as? WebDavException)?.userMessage ?: (e.message ?: "同步失败，请稍后重试")
+                    state = SyncState.Error(msg, System.currentTimeMillis())
+                    Result.failure(e)
+                },
+            ).also {
+                if (pendingResync && config.isActive && config.autoSync) {
+                    pendingResync = false
+                    notifyLocalChange()
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- 核心双向合并算法
+
+    private data class RemoteFolder(
+        val syncId: String,
+        val name: String,
+        val sort: Int,
+        val created: Long,
+        val updatedAt: Long,
+    )
+
+    private data class RemoteNoteMeta(
+        val syncId: String,
+        val folderSyncId: String,
+        val created: Long,
+        val modified: Long,
+        val updatedAt: Long,
+        val pinned: Boolean,
+        val deleted: Long?,
+        val locked: Boolean,
+        val contentHash: String,
+        val files: List<String>,
+    )
+
+    private data class RemoteManifest(
+        val folders: Map<String, RemoteFolder>,
+        val notes: Map<String, RemoteNoteMeta>,
+        val tombstones: Map<Pair<String, String>, Long>,
+    )
+
+    private suspend fun performTwoWaySync(app: NotesApp, cfg: WebDavConfig): String {
+        val client = WebDavClient(cfg)
+        val repo = app.repo
+        val attachments = app.attachments
+        val prevSyncAt = lastSyncedAt
+
+        client.ensureSyncLayout()
+
+        state = SyncState.Syncing("正在拉取远端索引…")
+        val manifestUrl = cfg.childUrl(MANIFEST_FILE)
+        val remoteBytes = client.getBytes(manifestUrl)
+        val remote = if (remoteBytes != null && remoteBytes.isNotEmpty()) {
+            parseManifest(remoteBytes)
+        } else {
+            RemoteManifest(emptyMap(), emptyMap(), emptyMap())
+        }
+
+        val local = repo.snapshotForSync()
+
+        // 1. 合并删除墓碑（双方取最新 deletedAt）
+        val mergedTombstones = HashMap<Pair<String, String>, Long>()
+        for ((k, ts) in remote.tombstones) mergedTombstones[k] = ts
+        for (t in local.tombstones) {
+            val key = t.kind to t.syncId
+            mergedTombstones[key] = maxOf(mergedTombstones[key] ?: 0L, t.deletedAt)
+        }
+
+        // 2. 合并文件夹（支持默认文件夹对齐与同名用户文件夹首次去重合并）
+        val localFoldersBySync = local.folders.associateBy { it.syncId }.toMutableMap()
+        val folderSyncRemaps = HashMap<String, String>() // localOldSyncId -> adoptedRemoteSyncId
+        val remoteFoldersByName = remote.folders.values
+            .filter { it.syncId != NotesDb.DEFAULT_FOLDER_SYNC_ID }
+            .associateBy { it.name }
+
+        for (lf in local.folders) {
+            if (lf.syncId == NotesDb.DEFAULT_FOLDER_SYNC_ID) continue
+            if (lf.syncId in remote.folders) continue
+            val sameNameRemote = remoteFoldersByName[lf.name]
+            if (sameNameRemote != null && sameNameRemote.syncId !in localFoldersBySync) {
+                val tombTs = mergedTombstones["folder" to sameNameRemote.syncId] ?: 0L
+                if (tombTs < maxOf(lf.updatedAt, sameNameRemote.updatedAt)) {
+                    folderSyncRemaps[lf.syncId] = sameNameRemote.syncId
+                }
+            }
+        }
+
+        val effectiveLocalFolders = local.folders.associate { lf ->
+            val sid = folderSyncRemaps[lf.syncId] ?: lf.syncId
+            sid to lf.copy(syncId = sid)
+        }
+
+        val allFolderIds = LinkedHashSet<String>().apply {
+            addAll(effectiveLocalFolders.keys)
+            addAll(remote.folders.keys)
+        }
+
+        val finalFolders = LinkedHashMap<String, RemoteFolder>()
+        val folderUpserts = ArrayList<NotesRepository.RemoteFolderUpsert>()
+        val folderDeletes = HashSet<String>()
+
+        for (sid in allFolderIds) {
+            val lf = effectiveLocalFolders[sid]
+            val rf = remote.folders[sid]
+            val tombTs = if (sid == NotesDb.DEFAULT_FOLDER_SYNC_ID) 0L else (mergedTombstones["folder" to sid] ?: 0L)
+            val maxUpdated = maxOf(lf?.updatedAt ?: 0L, rf?.updatedAt ?: 0L)
+            if (tombTs > 0L && tombTs >= maxUpdated) {
+                if (lf != null) folderDeletes += sid
+                continue
+            }
+            when {
+                lf != null && rf == null -> {
+                    finalFolders[sid] = RemoteFolder(sid, lf.name, lf.sort, lf.created, lf.updatedAt)
+                }
+                lf == null && rf != null -> {
+                    finalFolders[sid] = rf
+                    folderUpserts += NotesRepository.RemoteFolderUpsert(rf.syncId, rf.name, rf.sort, rf.created, rf.updatedAt)
+                }
+                lf != null && rf != null -> {
+                    if (rf.updatedAt > lf.updatedAt) {
+                        finalFolders[sid] = rf
+                        if (rf.name != lf.name || rf.sort != lf.sort) {
+                            folderUpserts += NotesRepository.RemoteFolderUpsert(rf.syncId, rf.name, rf.sort, rf.created, rf.updatedAt)
+                        }
+                    } else {
+                        finalFolders[sid] = RemoteFolder(sid, lf.name, lf.sort, lf.created, lf.updatedAt)
+                    }
+                }
+            }
+        }
+
+        // 3. 一次性列出远端附件目录，避免对每个图片发 HEAD 请求
+        val remoteAttachmentNames = client.listFileNames(cfg.childUrl("attachments", trailingSlash = true))?.toMutableSet()
+
+        suspend fun uploadAttachmentIfMissing(fileName: String): Boolean {
+            val localFile = attachments.file(fileName)
+            if (!localFile.exists() || localFile.length() <= 0L) return false
+            val url = cfg.childUrl("attachments", fileName)
+            val alreadyRemote = if (remoteAttachmentNames != null) {
+                fileName in remoteAttachmentNames
+            } else {
+                client.exists(url)
+            }
+            if (alreadyRemote) return false
+            val mime = if (fileName.endsWith(".png", ignoreCase = true)) "image/png" else "image/jpeg"
+            client.putBytes(url, localFile.readBytes(), mime)
+            remoteAttachmentNames?.add(fileName)
+            return true
+        }
+
+        suspend fun downloadAttachmentIfMissing(fileName: String): Boolean {
+            val localFile = attachments.file(fileName)
+            if (localFile.exists() && localFile.length() > 0L) return false
+            val bytes = client.getBytes(cfg.childUrl("attachments", fileName)) ?: return false
+            if (bytes.isEmpty()) return false
+            attachments.saveRemoteBytes(fileName, bytes)
+            return true
+        }
+
+        // 4. 合并备忘录
+        state = SyncState.Syncing("正在同步备忘录与附件…")
+        val localNotesBySync = local.notes.associateBy { it.syncId }
+        val allNoteIds = LinkedHashSet<String>().apply {
+            addAll(localNotesBySync.keys)
+            addAll(remote.notes.keys)
+        }
+
+        val finalNotes = LinkedHashMap<String, RemoteNoteMeta>()
+        val noteUpserts = ArrayList<NotesRepository.RemoteNoteUpsert>()
+        val noteDeletes = HashSet<String>()
+
+        var uploadedCount = 0
+        var downloadedCount = 0
+        var conflictCount = 0
+        var attachmentsSynced = 0
+
+        for (sid in allNoteIds) {
+            val lnRaw = localNotesBySync[sid]
+            val ln = lnRaw?.let {
+                val remappedFolder = folderSyncRemaps[it.folderSyncId] ?: it.folderSyncId
+                if (remappedFolder != it.folderSyncId) it.copy(folderSyncId = remappedFolder) else it
+            }
+            val rn = remote.notes[sid]
+
+            // 隐私笔记保护：当未开启「同步隐私笔记」时，本机隐私笔记绝不上传，也不误删远端已有隐私记录
+            if (!cfg.syncLockedNotes) {
+                if (ln != null && ln.locked && rn == null) continue
+                if (rn != null && rn.locked && ln == null) {
+                    finalNotes[sid] = rn
+                    continue
+                }
+                if ((ln?.locked == true) || (rn?.locked == true)) {
+                    if (rn != null) finalNotes[sid] = rn
+                    continue
+                }
+            }
+
+            val tombTs = mergedTombstones["note" to sid] ?: 0L
+            val maxUpdated = maxOf(ln?.updatedAt ?: 0L, rn?.updatedAt ?: 0L)
+            if (tombTs > 0L && tombTs >= maxUpdated) {
+                if (ln != null) noteDeletes += sid
+                if (rn != null) {
+                    try {
+                        client.delete(cfg.childUrl("notes", "$sid.bin"))
+                    } catch (_: Exception) {
+                    }
+                }
+                continue
+            }
+
+            when {
+                // 仅本地存在 → 上传
+                ln != null && rn == null -> {
+                    val hash = sha256Hex(ln.body)
+                    client.putBytes(cfg.childUrl("notes", "$sid.bin"), ln.body)
+                    for (f in ln.files) {
+                        if (uploadAttachmentIfMissing(f)) attachmentsSynced++
+                    }
+                    finalNotes[sid] = RemoteNoteMeta(
+                        syncId = sid,
+                        folderSyncId = ln.folderSyncId,
+                        created = ln.created,
+                        modified = ln.modified,
+                        updatedAt = ln.updatedAt,
+                        pinned = ln.pinned,
+                        deleted = ln.deleted,
+                        locked = ln.locked,
+                        contentHash = hash,
+                        files = ln.files,
+                    )
+                    uploadedCount++
+                }
+
+                // 仅远端存在 → 下载
+                ln == null && rn != null -> {
+                    val body = client.getBytes(cfg.childUrl("notes", "$sid.bin"))
+                    if (body == null) {
+                        // 远端正文文件缺失时跳过本次写入，保持远端记录不丢失
+                        finalNotes[sid] = rn
+                        continue
+                    }
+                    val doc = DocCodec.decode(body)
+                    val files = doc.attachments.filterIsInstance<ImageAttachment>().map { it.file }
+                    for (f in (rn.files + files).distinct()) {
+                        if (downloadAttachmentIfMissing(f)) attachmentsSynced++
+                    }
+                    noteUpserts += NotesRepository.RemoteNoteUpsert(
+                        syncId = sid,
+                        folderSyncId = rn.folderSyncId,
+                        body = body,
+                        created = rn.created,
+                        modified = rn.modified,
+                        updatedAt = rn.updatedAt,
+                        pinned = rn.pinned,
+                        deleted = rn.deleted,
+                        locked = rn.locked,
+                    )
+                    finalNotes[sid] = rn
+                    downloadedCount++
+                }
+
+                // 双方都存在 → 增量比对 + 冲突保护
+                ln != null && rn != null -> {
+                    val localHash = sha256Hex(ln.body)
+                    val metaSame = ln.folderSyncId == rn.folderSyncId &&
+                        ln.pinned == rn.pinned &&
+                        ln.deleted == rn.deleted &&
+                        ln.locked == rn.locked &&
+                        ln.modified == rn.modified
+
+                    if (localHash == rn.contentHash) {
+                        if (metaSame) {
+                            // 完全一致：仍确保远端/本地附件完整（修复异常中断留下的缺图）
+                            for (f in ln.files) {
+                                if (uploadAttachmentIfMissing(f)) attachmentsSynced++
+                            }
+                            finalNotes[sid] = if (ln.updatedAt >= rn.updatedAt) {
+                                rn.copy(updatedAt = ln.updatedAt)
+                            } else rn
+                        } else if (ln.updatedAt >= rn.updatedAt) {
+                            finalNotes[sid] = RemoteNoteMeta(
+                                syncId = sid,
+                                folderSyncId = ln.folderSyncId,
+                                created = ln.created,
+                                modified = ln.modified,
+                                updatedAt = ln.updatedAt,
+                                pinned = ln.pinned,
+                                deleted = ln.deleted,
+                                locked = ln.locked,
+                                contentHash = localHash,
+                                files = ln.files,
+                            )
+                            uploadedCount++
+                        } else {
+                            noteUpserts += NotesRepository.RemoteNoteUpsert(
+                                syncId = sid,
+                                folderSyncId = rn.folderSyncId,
+                                body = ln.body,
+                                created = rn.created,
+                                modified = rn.modified,
+                                updatedAt = rn.updatedAt,
+                                pinned = rn.pinned,
+                                deleted = rn.deleted,
+                                locked = rn.locked,
+                            )
+                            finalNotes[sid] = rn
+                            downloadedCount++
+                        }
+                    } else {
+                        // 内容不同：判断是否属于双端并发编辑冲突
+                        val isConcurrentConflict = prevSyncAt > 0L &&
+                            ln.updatedAt > prevSyncAt &&
+                            rn.updatedAt > prevSyncAt
+
+                        if (ln.updatedAt >= rn.updatedAt) {
+                            // 本地较新胜出
+                            if (isConcurrentConflict) {
+                                // 将远端较旧版本另存为冲突副本，避免丢稿
+                                val remoteBody = client.getBytes(cfg.childUrl("notes", "$sid.bin"))
+                                if (remoteBody != null && remoteBody.isNotEmpty()) {
+                                    val copyBody = markConflictCopyBody(remoteBody)
+                                    val copyDoc = DocCodec.decode(copyBody)
+                                    val copyFiles = copyDoc.attachments.filterIsInstance<ImageAttachment>().map { it.file }
+                                    for (f in (rn.files + copyFiles).distinct()) {
+                                        if (downloadAttachmentIfMissing(f)) attachmentsSynced++
+                                    }
+                                    val copySid = UUID.randomUUID().toString()
+                                    val copyNow = System.currentTimeMillis()
+                                    client.putBytes(cfg.childUrl("notes", "$copySid.bin"), copyBody)
+                                    noteUpserts += NotesRepository.RemoteNoteUpsert(
+                                        syncId = copySid,
+                                        folderSyncId = rn.folderSyncId,
+                                        body = copyBody,
+                                        created = rn.created,
+                                        modified = copyNow,
+                                        updatedAt = copyNow,
+                                        pinned = false,
+                                        deleted = null,
+                                        locked = rn.locked,
+                                    )
+                                    finalNotes[copySid] = RemoteNoteMeta(
+                                        syncId = copySid,
+                                        folderSyncId = rn.folderSyncId,
+                                        created = rn.created,
+                                        modified = copyNow,
+                                        updatedAt = copyNow,
+                                        pinned = false,
+                                        deleted = null,
+                                        locked = rn.locked,
+                                        contentHash = sha256Hex(copyBody),
+                                        files = copyFiles,
+                                    )
+                                    conflictCount++
+                                }
+                            }
+                            client.putBytes(cfg.childUrl("notes", "$sid.bin"), ln.body)
+                            for (f in ln.files) {
+                                if (uploadAttachmentIfMissing(f)) attachmentsSynced++
+                            }
+                            finalNotes[sid] = RemoteNoteMeta(
+                                syncId = sid,
+                                folderSyncId = ln.folderSyncId,
+                                created = ln.created,
+                                modified = ln.modified,
+                                updatedAt = ln.updatedAt,
+                                pinned = ln.pinned,
+                                deleted = ln.deleted,
+                                locked = ln.locked,
+                                contentHash = localHash,
+                                files = ln.files,
+                            )
+                            uploadedCount++
+                        } else {
+                            // 远端较新胜出
+                            val remoteBody = client.getBytes(cfg.childUrl("notes", "$sid.bin"))
+                            if (remoteBody == null) {
+                                finalNotes[sid] = rn
+                                continue
+                            }
+                            if (isConcurrentConflict) {
+                                // 将本地较旧版本另存为冲突副本并同步上传
+                                val copyBody = markConflictCopyBody(ln.body)
+                                val copySid = UUID.randomUUID().toString()
+                                val copyNow = System.currentTimeMillis()
+                                client.putBytes(cfg.childUrl("notes", "$copySid.bin"), copyBody)
+                                for (f in ln.files) {
+                                    if (uploadAttachmentIfMissing(f)) attachmentsSynced++
+                                }
+                                noteUpserts += NotesRepository.RemoteNoteUpsert(
+                                    syncId = copySid,
+                                    folderSyncId = ln.folderSyncId,
+                                    body = copyBody,
+                                    created = ln.created,
+                                    modified = copyNow,
+                                    updatedAt = copyNow,
+                                    pinned = false,
+                                    deleted = null,
+                                    locked = ln.locked,
+                                )
+                                finalNotes[copySid] = RemoteNoteMeta(
+                                    syncId = copySid,
+                                    folderSyncId = ln.folderSyncId,
+                                    created = ln.created,
+                                    modified = copyNow,
+                                    updatedAt = copyNow,
+                                    pinned = false,
+                                    deleted = null,
+                                    locked = ln.locked,
+                                    contentHash = sha256Hex(copyBody),
+                                    files = ln.files,
+                                )
+                                conflictCount++
+                            }
+                            val remoteDoc = DocCodec.decode(remoteBody)
+                            val remoteFiles = remoteDoc.attachments.filterIsInstance<ImageAttachment>().map { it.file }
+                            for (f in (rn.files + remoteFiles).distinct()) {
+                                if (downloadAttachmentIfMissing(f)) attachmentsSynced++
+                            }
+                            noteUpserts += NotesRepository.RemoteNoteUpsert(
+                                syncId = sid,
+                                folderSyncId = rn.folderSyncId,
+                                body = remoteBody,
+                                created = rn.created,
+                                modified = rn.modified,
+                                updatedAt = rn.updatedAt,
+                                pinned = rn.pinned,
+                                deleted = rn.deleted,
+                                locked = rn.locked,
+                            )
+                            finalNotes[sid] = rn
+                            downloadedCount++
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. 原子落盘本地数据库
+        val now = System.currentTimeMillis()
+        val tombstoneCutoff = now - 90L * 24 * 3600 * 1000
+        val prunedTombstones = mergedTombstones
+            .filterValues { it >= tombstoneCutoff }
+            .map { (k, ts) -> NotesRepository.SyncTombstoneRow(k.first, k.second, ts) }
+
+        repo.applySyncChanges(
+            folderSyncRemaps = folderSyncRemaps,
+            folderUpserts = folderUpserts,
+            folderDeletes = folderDeletes,
+            noteUpserts = noteUpserts,
+            noteDeletes = noteDeletes,
+            tombstoneUpserts = prunedTombstones,
+        )
+
+        // 6. 最后提交合并后的 manifest.json（作为原子提交点）
+        state = SyncState.Syncing("正在更新云端索引…")
+        val nextManifestBytes = encodeManifest(
+            syncedAt = now,
+            folders = finalFolders.values.toList(),
+            notes = finalNotes.values.toList(),
+            tombstones = prunedTombstones,
+        )
+        client.putBytes(manifestUrl, nextManifestBytes, "application/json; charset=utf-8")
+
+        return buildSummary(uploadedCount, downloadedCount, attachmentsSynced, conflictCount, folderUpserts.size + folderDeletes.size + noteDeletes.size)
+    }
+
+    private fun buildSummary(uploaded: Int, downloaded: Int, attachments: Int, conflicts: Int, structural: Int): String {
+        val parts = ArrayList<String>()
+        if (uploaded > 0) parts += "上传 $uploaded 篇"
+        if (downloaded > 0) parts += "下载 $downloaded 篇"
+        if (attachments > 0) parts += "图片 $attachments 张"
+        if (conflicts > 0) parts += "冲突副本 $conflicts 篇"
+        return when {
+            parts.isNotEmpty() -> "已同步 · ${parts.joinToString("，")}"
+            structural > 0 -> "已同步文件夹与删除状态"
+            else -> "已是最新"
+        }
+    }
+
+    /** 给冲突副本首行标题追加「（同步冲突副本）」并平移后续富文本区间与附件偏移，保证排版零错位 */
+    private fun markConflictCopyBody(rawBody: ByteArray): ByteArray {
+        val doc = DocCodec.decode(rawBody)
+        val suffix = "（同步冲突副本）"
+        val firstNl = doc.text.indexOf('\n')
+        val insertAt = if (firstNl < 0) doc.text.length else firstNl
+        val firstLine = doc.text.substring(0, insertAt)
+        if (firstLine.endsWith(suffix)) return rawBody
+        val newText = doc.text.substring(0, insertAt) + suffix + doc.text.substring(insertAt)
+        val delta = suffix.length
+        val newRuns = doc.runs.map { r ->
+            val s = if (r.start > insertAt) r.start + delta else r.start
+            val e = if (r.end > insertAt) r.end + delta else r.end
+            CharRun(r.kind, s, e, r.value)
+        }
+        val newAtts = doc.attachments.map { a ->
+            val off = if (a.offset >= insertAt) a.offset + delta else a.offset
+            a.withOffset(off)
+        }
+        return DocCodec.encode(NoteDoc(newText, doc.paras, newRuns, newAtts))
+    }
+
+    private fun parseManifest(bytes: ByteArray): RemoteManifest {
+        val obj = runCatching { JSONObject(String(bytes, Charsets.UTF_8)) }.getOrNull()
+            ?: throw WebDavException(0, "云端同步索引文件损坏，请检查同步目录")
+        val folders = LinkedHashMap<String, RemoteFolder>()
+        val fArr = obj.optJSONArray("folders") ?: JSONArray()
+        for (i in 0 until fArr.length()) {
+            val f = fArr.optJSONObject(i) ?: continue
+            val sid = f.optString("syncId")
+            if (sid.isBlank()) continue
+            folders[sid] = RemoteFolder(
+                syncId = sid,
+                name = f.optString("name", "未命名"),
+                sort = f.optInt("sort", 0),
+                created = f.optLong("created", 0L),
+                updatedAt = f.optLong("updatedAt", 0L),
+            )
+        }
+        val notes = LinkedHashMap<String, RemoteNoteMeta>()
+        val nArr = obj.optJSONArray("notes") ?: JSONArray()
+        for (i in 0 until nArr.length()) {
+            val n = nArr.optJSONObject(i) ?: continue
+            val sid = n.optString("syncId")
+            if (sid.isBlank()) continue
+            val filesArr = n.optJSONArray("files")
+            val files = ArrayList<String>()
+            if (filesArr != null) {
+                for (j in 0 until filesArr.length()) {
+                    val fn = filesArr.optString(j)
+                    if (fn.isNotBlank()) files += fn
+                }
+            }
+            notes[sid] = RemoteNoteMeta(
+                syncId = sid,
+                folderSyncId = n.optString("folderSyncId", NotesDb.DEFAULT_FOLDER_SYNC_ID),
+                created = n.optLong("created", 0L),
+                modified = n.optLong("modified", 0L),
+                updatedAt = n.optLong("updatedAt", 0L),
+                pinned = n.optBoolean("pinned", false),
+                deleted = if (n.isNull("deleted")) null else n.optLong("deleted"),
+                locked = n.optBoolean("locked", false),
+                contentHash = n.optString("contentHash", ""),
+                files = files,
+            )
+        }
+        val tombstones = HashMap<Pair<String, String>, Long>()
+        val tArr = obj.optJSONArray("tombstones") ?: JSONArray()
+        for (i in 0 until tArr.length()) {
+            val t = tArr.optJSONObject(i) ?: continue
+            val kind = t.optString("kind")
+            val sid = t.optString("syncId")
+            val delAt = t.optLong("deletedAt", 0L)
+            if (kind.isNotBlank() && sid.isNotBlank() && delAt > 0L) {
+                tombstones[kind to sid] = delAt
+            }
+        }
+        return RemoteManifest(folders, notes, tombstones)
+    }
+
+    private fun encodeManifest(
+        syncedAt: Long,
+        folders: List<RemoteFolder>,
+        notes: List<RemoteNoteMeta>,
+        tombstones: List<NotesRepository.SyncTombstoneRow>,
+    ): ByteArray {
+        val root = JSONObject()
+        root.put("version", MANIFEST_VERSION)
+        root.put("syncedAt", syncedAt)
+        val fArr = JSONArray()
+        for (f in folders) {
+            fArr.put(JSONObject().apply {
+                put("syncId", f.syncId)
+                put("name", f.name)
+                put("sort", f.sort)
+                put("created", f.created)
+                put("updatedAt", f.updatedAt)
+            })
+        }
+        root.put("folders", fArr)
+        val nArr = JSONArray()
+        for (n in notes) {
+            nArr.put(JSONObject().apply {
+                put("syncId", n.syncId)
+                put("folderSyncId", n.folderSyncId)
+                put("created", n.created)
+                put("modified", n.modified)
+                put("updatedAt", n.updatedAt)
+                put("pinned", n.pinned)
+                if (n.deleted != null) put("deleted", n.deleted) else put("deleted", JSONObject.NULL)
+                put("locked", n.locked)
+                put("contentHash", n.contentHash)
+                val filesArr = JSONArray()
+                for (fn in n.files) filesArr.put(fn)
+                put("files", filesArr)
+            })
+        }
+        root.put("notes", nArr)
+        val tArr = JSONArray()
+        for (t in tombstones) {
+            tArr.put(JSONObject().apply {
+                put("kind", t.kind)
+                put("syncId", t.syncId)
+                put("deletedAt", t.deletedAt)
+            })
+        }
+        root.put("tombstones", tArr)
+        return root.toString().toByteArray(Charsets.UTF_8)
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+        val hex = CharArray(digest.size * 2)
+        val chars = "0123456789abcdef"
+        for (i in digest.indices) {
+            val v = digest[i].toInt() and 0xFF
+            hex[i * 2] = chars[v ushr 4]
+            hex[i * 2 + 1] = chars[v and 0x0F]
+        }
+        return String(hex)
+    }
+
+    private fun hasNetwork(context: Context): Boolean {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+}

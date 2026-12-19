@@ -147,6 +147,22 @@ object PrivacyLock {
         suppressUntilElapsed = 0L
     }
 
+    /** 关闭隐私笔记保护并清除本机锁配置（调用前须先完成身份验证并解除已锁定笔记） */
+    fun disable(context: Context) {
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_MODE)
+            .remove(KEY_HASH)
+            .remove(KEY_SALT)
+            .remove(KEY_HINT)
+            .remove(KEY_BIOMETRIC)
+            .apply()
+        mode = LockMode.NONE
+        passwordHint = ""
+        biometricEnabled = false
+        unlocked = false
+        suppressUntilElapsed = 0L
+    }
+
     /**
      * 在编辑隐私笔记期间临时打开系统相册/相机前调用，避免短时切去系统选择器时误触发退后台自动锁定。
      * 超过 2 分钟仍未返回时依然会自动上锁。

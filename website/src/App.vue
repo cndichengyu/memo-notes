@@ -344,7 +344,7 @@ onUnmounted(() => {
             <div class="eyebrow-pill" data-glass-host="">
               <GlassLayer :tint="0.64" :blur="6" :pull="false" :swell="false" :optics="pillOptics" />
               <span class="eyebrow-dot" />
-              <span>安卓原生体验 · 纯本地离线 · 免费开源</span>
+              <span>安卓原生体验 · 本地优先 · 支持 WebDAV · 免费开源</span>
             </div>
 
             <h1 class="hero-title">
@@ -353,7 +353,7 @@ onUnmounted(() => {
             </h1>
 
             <p class="hero-desc">
-              <strong>备忘录（Memo Notes）</strong> 是一款参考 iOS 视觉层次与交互细节打造的安卓原生富文本备忘录。支持多级排版、勾选清单、内嵌表格、手绘涂鸦、隐私笔记锁、可选 <strong>Liquid Glass 液态玻璃</strong>质感与高清渐变表情，零联网权限，数据只留在手机本地。
+              <strong>备忘录（Memo Notes）</strong> 是一款参考 iOS 视觉层次与交互细节打造的安卓原生富文本备忘录。支持多级排版、勾选清单、内嵌表格、手绘涂鸦、隐私笔记锁、<strong>WebDAV 双向云同步</strong>、可选 <strong>Liquid Glass 液态玻璃</strong>质感与高清渐变表情，默认本地离线，无广告无追踪。
             </p>
 
             <div class="hero-cta">
@@ -394,8 +394,8 @@ onUnmounted(() => {
             <ul class="hero-facts" aria-label="应用概览">
               <li><strong>Android 8.0+</strong><span>系统要求</span></li>
               <li><strong>{{ apkSize }}</strong><span>含字体与高清表情</span></li>
-              <li><strong>0 联网权限</strong><span>无统计 · 无广告</span></li>
-              <li><strong>免费开源</strong><span>无订阅 · 永久免费</span></li>
+              <li><strong>WebDAV 同步</strong><span>个人网盘 · 无官方云</span></li>
+              <li><strong>免费开源</strong><span>无广告 · 永久免费</span></li>
             </ul>
           </div>
 
@@ -506,7 +506,7 @@ onUnmounted(() => {
                 </div>
               </GlassCard>
 
-              <!-- 卡片 2：隐私笔记 -->
+              <!-- 卡片 2：WebDAV 同步与隐私笔记 -->
               <GlassCard class="bento-glass-card bento-span-2" :blur="8" :tint="0.68">
                 <div>
                   <div class="bento-icon-wrap" style="--ic-bg: rgba(52, 199, 89, 0.16); --ic-fg: #28A745;">
@@ -515,9 +515,9 @@ onUnmounted(() => {
                       <polyline points="9 12 11 14 15 10" />
                     </svg>
                   </div>
-                  <h3>零联网权限 + 隐私笔记锁</h3>
+                  <h3>WebDAV 云同步 + 隐私笔记锁</h3>
                   <p>
-                    不申请任何联网权限，数据只保存在本机。内置独立「隐私笔记」空间，支持直接调用手机开屏指纹、人脸或独立隐私密码解锁，隐藏内容预览与防截屏保护，切入后台自动重新上锁。
+                    默认纯本地离线，也可一键接入<strong>坚果云、Nextcloud、Alist 与家庭 NAS</strong>实现多设备双向增量同步与冲突保护。隐私笔记支持指纹、人脸或独立密码解锁，默认仅留本机，未开启时首页自动隐藏。
                   </p>
                 </div>
               </GlassCard>
