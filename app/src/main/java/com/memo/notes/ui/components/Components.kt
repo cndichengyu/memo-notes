@@ -1,10 +1,17 @@
 package com.memo.notes.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -63,7 +70,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -1028,6 +1037,72 @@ fun Thumb(name: String, modifier: Modifier = Modifier, reqWidth: Int = 160) {
     }
     Box(modifier.clip(RoundedCornerShape(7.dp)).background(c.fill)) {
         bmp?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+    }
+}
+
+@Composable
+fun IosProgressBar(
+    progress: Float?,
+    modifier: Modifier = Modifier,
+    height: Dp = 5.dp,
+    trackColor: Color = LocalIos.current.fill,
+    fillColor: Color = LocalIos.current.tint,
+) {
+    val clamped = progress?.coerceIn(0f, 1f)
+    val animated by animateFloatAsState(
+        targetValue = clamped ?: 0f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "iosProgress",
+    )
+    val sweep = if (clamped == null) {
+        val inf = rememberInfiniteTransition(label = "iosProgressInf")
+        inf.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.15f,
+            animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing), RepeatMode.Restart),
+            label = "iosProgressSweep",
+        ).value
+    } else 0f
+
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(CircleShape)
+    ) {
+        val r = size.height / 2f
+        val cr = CornerRadius(r, r)
+        drawRoundRect(color = trackColor, cornerRadius = cr)
+        if (clamped != null) {
+            val w = (size.width * animated).coerceAtLeast(if (animated > 0.005f) size.height else 0f)
+            if (w > 0f) {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        0f to fillColor.copy(alpha = 0.88f),
+                        1f to fillColor,
+                        startX = 0f,
+                        endX = w,
+                    ),
+                    size = Size(w, size.height),
+                    cornerRadius = cr,
+                )
+            }
+        } else {
+            val segW = size.width * 0.36f
+            val startX = (sweep * size.width).coerceIn(-segW, size.width)
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    0f to fillColor.copy(alpha = 0.15f),
+                    0.5f to fillColor,
+                    1f to fillColor.copy(alpha = 0.15f),
+                    startX = startX,
+                    endX = startX + segW,
+                ),
+                topLeft = Offset(startX, 0f),
+                size = Size(segW, size.height),
+                cornerRadius = cr,
+            )
+        }
     }
 }
 

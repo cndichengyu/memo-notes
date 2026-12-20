@@ -517,7 +517,7 @@ onUnmounted(() => {
                   </div>
                   <h3>WebDAV 云同步 + 隐私笔记锁</h3>
                   <p>
-                    默认纯本地离线，也可一键接入<strong>坚果云、Nextcloud、Alist 与家庭 NAS</strong>实现多设备双向增量同步与冲突保护。隐私笔记支持指纹、人脸或独立密码解锁，默认仅留本机，未开启时首页自动隐藏。
+                    默认纯本地离线，也可一键接入<strong>坚果云、Nextcloud、Alist 与家庭 NAS</strong>实现多设备双向增量同步，实时呈现同步进度条。隐私笔记支持清脆触感的指纹、人脸或独立密码解锁，默认仅留本机，未开启时首页自动隐藏。
                   </p>
                 </div>
               </GlassCard>
@@ -651,7 +651,7 @@ onUnmounted(() => {
                       <h2>立即下载 备忘录</h2>
                       <span class="dl-badge">{{ version }}</span>
                     </div>
-                    <p class="dl-meta">Android 8.0+ · 约 {{ apkSize }} · 完全免费 · 开源无广告</p>
+                    <p class="dl-meta">Android 8.0+ · 约 {{ apkSize }} · 支持应用内更新 · 开源无广告</p>
                   </div>
                 </div>
                 <div class="dl-actions">

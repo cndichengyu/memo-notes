@@ -34,6 +34,7 @@ class NotesApp : Application() {
         com.memo.notes.security.PrivacyLock.init(this)
         com.memo.notes.ui.components.LiquidGlass.init(this)
         com.memo.notes.sync.WebDavSyncManager.init(this)
+        com.memo.notes.update.AppUpdateManager.init(this)
         repo = NotesRepository(this)
         repo.onLocalMutation = { com.memo.notes.sync.WebDavSyncManager.notifyLocalChange() }
         attachments = AttachmentStore(this)
@@ -45,6 +46,8 @@ class NotesApp : Application() {
                 prefs.edit().putBoolean("seeded", true).apply()
             }
             com.memo.notes.sync.WebDavSyncManager.triggerOnForeground()
+            com.memo.notes.update.AppUpdateManager.cleanupOldApks(this@NotesApp)
+            com.memo.notes.update.AppUpdateManager.checkOnStartupIfEnabled(this@NotesApp)
         }
     }
 

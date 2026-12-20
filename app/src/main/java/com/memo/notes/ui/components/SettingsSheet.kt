@@ -3,6 +3,7 @@ package com.memo.notes.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -25,16 +27,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.memo.notes.NotesApp
 import com.memo.notes.editor.AppFonts
 import com.memo.notes.security.PrivacyLock
 import com.memo.notes.sync.SyncState
 import com.memo.notes.sync.WebDavSyncManager
 import com.memo.notes.ui.theme.LocalIos
+import com.memo.notes.update.AppUpdateManager
+import com.memo.notes.update.UpdateState
 import kotlinx.coroutines.launch
 
 private sealed interface SettingsSubDialog {
     data object WebDav : SettingsSubDialog
+    data object Update : SettingsSubDialog
     data object SetupPrivacy : SettingsSubDialog
     data object SetNewPassword : SettingsSubDialog
     data object ChangePassword : SettingsSubDialog
@@ -130,7 +136,17 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         Icon(Ic.Cloud, c.tint, 22.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-                            T("WebDAV 同步", size = 16.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                T("WebDAV 同步", size = 16.sp, modifier = Modifier.weight(1f))
+                                if (davState is SyncState.Syncing && davState.progress != null) {
+                                    T(
+                                        "${(davState.progress * 100).roundToInt()}%",
+                                        size = 12.sp,
+                                        weight = FontWeight.SemiBold,
+                                        color = c.tint,
+                                    )
+                                }
+                            }
                             val subtitle = when {
                                 !davCfg.isConfigured -> "支持坚果云、Nextcloud、Alist 与自建网盘"
                                 !davCfg.enabled -> "已暂停（点击重新开启或编辑配置）"
@@ -145,6 +161,10 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                                 color = if (davState is SyncState.Error && davCfg.enabled) c.destructive else c.secondary,
                                 maxLines = 1,
                             )
+                            if (davState is SyncState.Syncing) {
+                                Spacer(Modifier.height(6.dp))
+                                IosProgressBar(progress = davState.progress, height = 4.dp)
+                            }
                         }
                         Spacer(Modifier.width(8.dp))
                         Icon(Ic.ChevronRight, c.tertiary, 15.dp)
@@ -160,7 +180,13 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                             Icon(Ic.Sync, if (busy) c.secondary else c.tint, 20.dp)
                             Spacer(Modifier.width(12.dp))
                             T(
-                                if (busy) "正在同步…" else "立即同步",
+                                when {
+                                    davState is SyncState.Syncing -> {
+                                        val pct = davState.progress?.let { " ${(it * 100).roundToInt()}%" }.orEmpty()
+                                        "正在同步$pct"
+                                    }
+                                    else -> "立即同步"
+                                },
                                 size = 16.sp,
                                 color = if (busy) c.secondary else c.tint,
                                 modifier = Modifier.weight(1f),
@@ -374,6 +400,88 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                     }
                 }
             }
+
+            // 应用更新
+            SettingsSectionLabel("应用更新")
+            Box(Modifier.clip(RoundedCornerShape(22.dp))) {
+                val curVer = remember(context) { AppUpdateManager.currentVersionName(context) }
+                val updState = AppUpdateManager.state
+                val autoUpd = AppUpdateManager.autoCheckEnabled
+                Column {
+                    GroupedRow(
+                        first = true,
+                        last = false,
+                        modifier = Modifier.heightIn(min = 58.dp),
+                        onClick = { sub = SettingsSubDialog.Update },
+                    ) {
+                        Icon(Ic.ArrowUpCircle, c.tint, 22.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                T("检查更新", size = 16.sp, modifier = Modifier.weight(1f))
+                                if (updState is UpdateState.Available || updState is UpdateState.ReadyToInstall) {
+                                    Box(
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(c.tint.copy(alpha = 0.16f))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    ) {
+                                        T("NEW", size = 10.5.sp, weight = FontWeight.SemiBold, color = c.tint)
+                                    }
+                                } else if (updState is UpdateState.Downloading && updState.progress != null) {
+                                    T(
+                                        "${(updState.progress * 100).roundToInt()}%",
+                                        size = 12.sp,
+                                        weight = FontWeight.SemiBold,
+                                        color = c.tint,
+                                    )
+                                }
+                            }
+                            val updSub = when (updState) {
+                                UpdateState.Idle -> "当前版本 v$curVer · 点击检查新版本"
+                                UpdateState.Checking -> "正在检查 GitHub 最新版本…"
+                                is UpdateState.UpToDate -> "当前已是最新版本（v${updState.currentVersion}）"
+                                is UpdateState.Available -> "发现新版本 ${updState.release.tag}（点击下载更新）"
+                                is UpdateState.Downloading -> "正在下载 ${updState.release.tag}…"
+                                is UpdateState.ReadyToInstall -> "${updState.release.tag} 已下载，点击立即安装"
+                                is UpdateState.Error -> "检查失败：${updState.message}"
+                            }
+                            T(
+                                updSub,
+                                size = 12.sp,
+                                color = when (updState) {
+                                    is UpdateState.Available, is UpdateState.ReadyToInstall -> c.tint
+                                    is UpdateState.Error -> c.destructive
+                                    else -> c.secondary
+                                },
+                                maxLines = 1,
+                            )
+                            if (updState is UpdateState.Downloading) {
+                                Spacer(Modifier.height(6.dp))
+                                IosProgressBar(progress = updState.progress, height = 4.dp)
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Ic.ChevronRight, c.tertiary, 15.dp)
+                    }
+                    GroupedRow(
+                        first = false,
+                        last = true,
+                        modifier = Modifier.heightIn(min = 56.dp),
+                        onClick = { AppUpdateManager.updateAutoCheck(context, !autoUpd) },
+                    ) {
+                        Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                            T("启动时自动检查更新", size = 16.sp)
+                            T("默认关闭以保持完全离线；开启后自动检测新版本", size = 12.sp, color = c.secondary)
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        IosSwitch(
+                            checked = autoUpd,
+                            onCheckedChange = { AppUpdateManager.updateAutoCheck(context, it) },
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(10.dp))
         }
     }
@@ -381,6 +489,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
     when (val s = sub) {
         null -> Unit
         SettingsSubDialog.WebDav -> WebDavSheet(onDismiss = { sub = null })
+        SettingsSubDialog.Update -> UpdateSheet(onDismiss = { sub = null })
         SettingsSubDialog.SetupPrivacy -> PrivacySetupSheet(
             onDismiss = { sub = null },
             onConfigured = { sub = null },

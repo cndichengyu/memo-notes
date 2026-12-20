@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.memo.notes.security.PrivacyLock
+import com.memo.notes.ui.Haptics
 import com.memo.notes.ui.theme.LocalIos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -83,6 +84,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun IosSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
     val c = LocalIos.current
+    val context = LocalContext.current
     val lg = LiquidGlass.enabled
     val density = LocalDensity.current
     val curChecked by rememberUpdatedState(checked)
@@ -162,7 +164,10 @@ fun IosSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boo
                             val next = if (moved) dragFraction >= 0.5f else !curChecked
                             pressed = false
                             dragging = false
-                            if (next != curChecked) curOnChange(next)
+                            if (next != curChecked) {
+                                Haptics.tick(context)
+                                curOnChange(next)
+                            }
                             break
                         }
                         val dx = change.position.x - startX
@@ -395,8 +400,10 @@ fun SetPasswordSheet(
             }
             busy = false
             if (ok) {
+                Haptics.passwordUnlock(context)
                 onSaved()
             } else {
+                Haptics.authFailed(context)
                 error = "当前密码不正确"
             }
         }
@@ -534,8 +541,10 @@ fun UnlockSheet(
             val ok = withContext(Dispatchers.Default) { PrivacyLock.unlockWithPassword(context, pwd) }
             busy = false
             if (ok) {
+                Haptics.passwordUnlock(context)
                 onUnlocked()
             } else {
+                Haptics.authFailed(context)
                 wrongAttempts++
                 pwd = ""
                 error = "密码不正确，请重试"

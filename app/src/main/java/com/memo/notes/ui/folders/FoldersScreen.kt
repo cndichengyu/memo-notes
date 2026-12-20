@@ -9,15 +9,22 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
@@ -31,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -45,9 +53,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.memo.notes.NotesApp
 import com.memo.notes.data.Folder
@@ -70,6 +80,7 @@ import com.memo.notes.ui.components.Ic
 import com.memo.notes.ui.components.Icon
 import com.memo.notes.ui.components.IosAlert
 import com.memo.notes.ui.components.IosMenu
+import com.memo.notes.ui.components.IosProgressBar
 import com.memo.notes.ui.components.LargeTitle
 import com.memo.notes.ui.components.MenuItem
 import com.memo.notes.ui.components.PrivacySetupSheet
@@ -78,11 +89,15 @@ import com.memo.notes.ui.components.ProvideLiquidGlassBackdrop
 import com.memo.notes.ui.components.SectionHeader
 import com.memo.notes.ui.components.SettingsSheet
 import com.memo.notes.ui.components.T
+import com.memo.notes.ui.components.UpdateSheet
+import com.memo.notes.ui.components.WebDavSheet
 import com.memo.notes.ui.components.groupShape
 import com.memo.notes.ui.components.liquidGlassBackdrop
 import com.memo.notes.ui.components.rememberLiquidGlassBackdrop
 import com.memo.notes.ui.notes.SearchResults
 import com.memo.notes.ui.theme.LocalIos
+import com.memo.notes.update.AppUpdateManager
+import com.memo.notes.update.UpdateState
 import kotlinx.coroutines.launch
 
 private sealed interface FolderDialog {
@@ -107,6 +122,8 @@ fun FoldersScreen(nav: Navigator) {
     var dialog by remember { mutableStateOf<FolderDialog?>(null) }
     var menu by remember { mutableStateOf<Pair<Long, IntOffset>?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showWebDav by remember { mutableStateOf(false) }
+    var showUpdate by remember { mutableStateOf(false) }
     var vaultAuth by remember { mutableStateOf<VaultAuth?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -133,6 +150,19 @@ fun FoldersScreen(nav: Navigator) {
             (query.length.toLong() shl 20)
     }
 
+    val davActive = WebDavSyncManager.config.isActive
+    val davState = WebDavSyncManager.state
+    val davBusy = davState is SyncState.Syncing
+    val syncSpin = if (davBusy) {
+        val inf = rememberInfiniteTransition(label = "syncSpin")
+        inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+            label = "syncRot",
+        ).value
+    } else 0f
+
     ProvideLiquidGlassBackdrop(backdrop) {
     Box(Modifier.fillMaxSize().background(c.groupedBg)) {
         Box(Modifier.fillMaxSize().liquidGlassBackdrop(backdrop, c.groupedBg)) {
@@ -145,6 +175,109 @@ fun FoldersScreen(nav: Navigator) {
                 contentPadding = PaddingValues(top = statusTop + 62.dp, bottom = navBottom + 96.dp),
             ) {
                 item(key = "title") { LargeTitle("文件夹") }
+                item(key = "sync_progress") {
+                    var lastSyncing by remember { mutableStateOf<SyncState.Syncing?>(null) }
+                    if (davState is SyncState.Syncing) lastSyncing = davState
+                    AnimatedVisibility(
+                        visible = davState is SyncState.Syncing,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        val syncing = (davState as? SyncState.Syncing) ?: lastSyncing
+                        if (syncing != null) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(c.card)
+                                    .clickable { showWebDav = true }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Ic.Sync, c.tint, 16.dp, Modifier.rotate(syncSpin))
+                                    Spacer(Modifier.width(8.dp))
+                                    T(
+                                        syncing.stage,
+                                        size = 13.5.sp,
+                                        weight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    syncing.progress?.let { p ->
+                                        Spacer(Modifier.width(8.dp))
+                                        T(
+                                            "${(p * 100).roundToInt()}%",
+                                            size = 12.5.sp,
+                                            weight = FontWeight.SemiBold,
+                                            color = c.tint,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                IosProgressBar(progress = syncing.progress, height = 5.dp)
+                            }
+                        }
+                    }
+                }
+                item(key = "update_banner") {
+                    val bannerRel = AppUpdateManager.homeBannerRelease
+                    val updState = AppUpdateManager.state
+                    var lastBanner by remember { mutableStateOf(bannerRel) }
+                    if (bannerRel != null) lastBanner = bannerRel
+                    AnimatedVisibility(
+                        visible = bannerRel != null,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
+                        val rel = bannerRel ?: lastBanner
+                        if (rel != null) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(c.card)
+                                    .clickable { showUpdate = true }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Ic.ArrowUpCircle, c.tint, 18.dp)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        val titleText = when (updState) {
+                                            is UpdateState.Downloading -> "正在下载 ${rel.tag}"
+                                            is UpdateState.ReadyToInstall -> "${rel.tag} 已就绪，点击安装"
+                                            else -> "发现新版本 ${rel.tag}"
+                                        }
+                                        val subText = when (updState) {
+                                            is UpdateState.Downloading -> updState.progress?.let { "已下载 ${(it * 100).roundToInt()}%" } ?: "正在下载安装包…"
+                                            is UpdateState.ReadyToInstall -> "点击立即安装更新"
+                                            else -> "点击查看更新日志并下载安装"
+                                        }
+                                        T(titleText, size = 14.sp, weight = FontWeight.SemiBold, maxLines = 1)
+                                        T(subText, size = 12.sp, color = c.secondary, maxLines = 1)
+                                    }
+                                    if (updState !is UpdateState.Downloading) {
+                                        Box(
+                                            Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .clickable { AppUpdateManager.dismissHomeBanner() },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(Ic.Xmark, c.tertiary, 14.dp)
+                                        }
+                                    }
+                                }
+                                if (updState is UpdateState.Downloading) {
+                                    Spacer(Modifier.height(8.dp))
+                                    IosProgressBar(progress = updState.progress, height = 5.dp)
+                                }
+                            }
+                        }
+                    }
+                }
                 item(key = "hdr") { SectionHeader("我的手机", collapsed) { collapsed = !collapsed } }
                 val s = state
                 if (!collapsed && s != null) {
@@ -230,23 +363,23 @@ fun FoldersScreen(nav: Navigator) {
         }
 
         if (!searching) {
-            val davActive = WebDavSyncManager.config.isActive
-            val davState = WebDavSyncManager.state
-            val davBusy = davState is SyncState.Syncing
-            val syncSpin = if (davBusy) {
-                val inf = rememberInfiniteTransition(label = "syncSpin")
-                inf.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-                    label = "syncRot",
-                ).value
-            } else 0f
             FloatingTopBar(
                 scrolled = scrolled,
                 smallTitle = "文件夹",
                 left = {
-                    GlassCircle(Ic.Settings) { showSettings = true }
+                    Box {
+                        GlassCircle(Ic.Settings) { showSettings = true }
+                        if (AppUpdateManager.hasUnignoredUpdate) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 4.dp, end = 4.dp)
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(c.destructive)
+                            )
+                        }
+                    }
                     if (davActive) {
                         Spacer(Modifier.width(10.dp))
                         GlassCircle(
@@ -323,6 +456,14 @@ fun FoldersScreen(nav: Navigator) {
 
     if (showSettings) {
         SettingsSheet(onDismiss = { showSettings = false })
+    }
+
+    if (showWebDav) {
+        WebDavSheet(onDismiss = { showWebDav = false })
+    }
+
+    if (showUpdate) {
+        UpdateSheet(autoCheckOnOpen = false, onDismiss = { showUpdate = false })
     }
 
     when (vaultAuth) {

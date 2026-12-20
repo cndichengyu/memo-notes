@@ -18,6 +18,7 @@ import com.memo.notes.doc.NoteDoc
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -30,7 +31,13 @@ import java.util.UUID
 
 sealed interface SyncState {
     data object Idle : SyncState
-    data class Syncing(val stage: String = "正在同步…") : SyncState
+    data class Syncing(
+        val stage: String = "正在同步…",
+        /** 0f..1f 精确进度；null 表示连接中（显示流动进度条） */
+        val progress: Float? = null,
+        val completed: Int = 0,
+        val total: Int = 0,
+    ) : SyncState
     data class Success(val summary: String, val at: Long) : SyncState
     data class Error(val message: String, val at: Long) : SyncState
 }
@@ -131,6 +138,7 @@ object WebDavSyncManager {
         debounceJob?.cancel()
         debounceJob = NotesApp.instance.appScope.launch {
             delay(AUTO_DEBOUNCE_MS)
+            debounceJob = null
             syncNow(silent = true)
         }
     }
@@ -166,35 +174,54 @@ object WebDavSyncManager {
             return Result.failure(err)
         }
 
-        return syncMutex.withLock {
+        var shouldResync = false
+        val finalResult = syncMutex.withLock {
             pendingResync = false
-            debounceJob?.cancel()
-            state = SyncState.Syncing("正在连接 WebDAV…")
-            val result = withContext(Dispatchers.IO) {
-                runCatching { performTwoWaySync(app, cfg) }
+            val curJob = currentCoroutineContext()[Job]
+            val pendingJob = debounceJob
+            if (pendingJob != null && pendingJob !== curJob) {
+                pendingJob.cancel()
+                debounceJob = null
             }
-            result.fold(
-                onSuccess = { summary ->
-                    val doneAt = System.currentTimeMillis()
-                    lastSyncedAt = doneAt
-                    lastSummary = summary
-                    WebDavPrefs.saveLastSync(app, doneAt, summary)
-                    state = SyncState.Success(summary, doneAt)
-                    Result.success(summary)
-                },
-                onFailure = { e ->
-                    if (e is CancellationException) throw e
-                    val msg = (e as? WebDavException)?.userMessage ?: (e.message ?: "同步失败，请稍后重试")
-                    state = SyncState.Error(msg, System.currentTimeMillis())
-                    Result.failure(e)
-                },
-            ).also {
-                if (pendingResync && config.isActive && config.autoSync) {
-                    pendingResync = false
-                    notifyLocalChange()
+            state = SyncState.Syncing("正在连接 WebDAV…", progress = null)
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { performTwoWaySync(app, cfg, silent) }
                 }
+                result.fold(
+                    onSuccess = { summary ->
+                        val doneAt = System.currentTimeMillis()
+                        lastSyncedAt = doneAt
+                        lastSummary = summary
+                        WebDavPrefs.saveLastSync(app, doneAt, summary)
+                        state = SyncState.Success(summary, doneAt)
+                        shouldResync = pendingResync
+                        pendingResync = false
+                        Result.success(summary)
+                    },
+                    onFailure = { e ->
+                        if (e is CancellationException) throw e
+                        val msg = (e as? WebDavException)?.userMessage ?: (e.message ?: "同步失败，请稍后重试")
+                        state = SyncState.Error(msg, System.currentTimeMillis())
+                        pendingResync = false
+                        Result.failure(e)
+                    },
+                )
+            } catch (e: CancellationException) {
+                if (state is SyncState.Syncing) {
+                    state = if (lastSyncedAt > 0L && lastSummary.isNotEmpty()) {
+                        SyncState.Success(lastSummary, lastSyncedAt)
+                    } else {
+                        SyncState.Idle
+                    }
+                }
+                throw e
             }
         }
+        if (shouldResync && config.isActive && config.autoSync) {
+            notifyLocalChange()
+        }
+        return finalResult
     }
 
     // ---------------------------------------------------------------- 核心双向合并算法
@@ -226,7 +253,7 @@ object WebDavSyncManager {
         val tombstones: Map<Pair<String, String>, Long>,
     )
 
-    private suspend fun performTwoWaySync(app: NotesApp, cfg: WebDavConfig): String {
+    private suspend fun performTwoWaySync(app: NotesApp, cfg: WebDavConfig, silent: Boolean): String {
         val client = WebDavClient(cfg)
         val repo = app.repo
         val attachments = app.attachments
@@ -234,7 +261,7 @@ object WebDavSyncManager {
 
         client.ensureSyncLayout()
 
-        state = SyncState.Syncing("正在拉取远端索引…")
+        state = SyncState.Syncing("正在拉取云端索引…", progress = 0.08f)
         val manifestUrl = cfg.childUrl(MANIFEST_FILE)
         val remoteBytes = client.getBytes(manifestUrl)
         val remote = if (remoteBytes != null && remoteBytes.isNotEmpty()) {
@@ -243,6 +270,7 @@ object WebDavSyncManager {
             RemoteManifest(emptyMap(), emptyMap(), emptyMap())
         }
 
+        state = SyncState.Syncing("正在比对本地与云端变更…", progress = 0.14f)
         val local = repo.snapshotForSync()
 
         // 1. 合并删除墓碑（双方取最新 deletedAt）
@@ -319,6 +347,81 @@ object WebDavSyncManager {
         // 3. 一次性列出远端附件目录，避免对每个图片发 HEAD 请求
         val remoteAttachmentNames = client.listFileNames(cfg.childUrl("attachments", trailingSlash = true))?.toMutableSet()
 
+        fun localFileNeedsUpload(fileName: String): Boolean {
+            val localFile = attachments.file(fileName)
+            if (!localFile.exists() || localFile.length() <= 0L) return false
+            return remoteAttachmentNames == null || fileName !in remoteAttachmentNames
+        }
+
+        fun remoteFileNeedsDownload(fileName: String): Boolean {
+            val localFile = attachments.file(fileName)
+            return !localFile.exists() || localFile.length() <= 0L
+        }
+
+        // 4. 合并备忘录前先预估本次实际网络传输单元，驱动精确进度条（0.18 -> 0.86）
+        val localNotesBySync = local.notes.associateBy { it.syncId }
+        val localHashes = HashMap<String, String>(local.notes.size)
+        for (ln in local.notes) localHashes[ln.syncId] = sha256Hex(ln.body)
+
+        val allNoteIds = LinkedHashSet<String>().apply {
+            addAll(localNotesBySync.keys)
+            addAll(remote.notes.keys)
+        }
+
+        var totalUnits = 0
+        for (sid in allNoteIds) {
+            val ln = localNotesBySync[sid]
+            val rn = remote.notes[sid]
+            if (!cfg.syncLockedNotes && ((ln?.locked == true) || (rn?.locked == true))) continue
+            val tombTs = mergedTombstones["note" to sid] ?: 0L
+            val maxUpdated = maxOf(ln?.updatedAt ?: 0L, rn?.updatedAt ?: 0L)
+            if (tombTs > 0L && tombTs >= maxUpdated) {
+                if (rn != null) totalUnits += 1
+                continue
+            }
+            when {
+                ln != null && rn == null -> {
+                    totalUnits += 1 + ln.files.distinct().count(::localFileNeedsUpload)
+                }
+                ln == null && rn != null -> {
+                    totalUnits += 1 + rn.files.distinct().count(::remoteFileNeedsDownload)
+                }
+                ln != null && rn != null -> {
+                    val localHash = localHashes[sid].orEmpty()
+                    if (localHash == rn.contentHash) {
+                        totalUnits += ln.files.distinct().count(::localFileNeedsUpload)
+                    } else {
+                        val isConflict = prevSyncAt > 0L && ln.updatedAt > prevSyncAt && rn.updatedAt > prevSyncAt
+                        totalUnits += if (isConflict) 2 else 1
+                        totalUnits += if (ln.updatedAt >= rn.updatedAt) {
+                            ln.files.distinct().count(::localFileNeedsUpload)
+                        } else {
+                            rn.files.distinct().count(::remoteFileNeedsDownload)
+                        }
+                    }
+                }
+            }
+        }
+
+        var doneUnits = 0
+        fun reportUnit(stagePrefix: String) {
+            doneUnits++
+            if (doneUnits > totalUnits) totalUnits = doneUnits
+            val frac = 0.18f + 0.68f * (doneUnits.toFloat() / totalUnits.coerceAtLeast(1)).coerceIn(0f, 1f)
+            state = SyncState.Syncing(
+                stage = "$stagePrefix ($doneUnits/$totalUnits)…",
+                progress = frac,
+                completed = doneUnits,
+                total = totalUnits,
+            )
+        }
+
+        if (totalUnits > 0) {
+            state = SyncState.Syncing("正在同步备忘录与附件 (0/$totalUnits)…", progress = 0.18f, completed = 0, total = totalUnits)
+        } else {
+            state = SyncState.Syncing("正在校验同步状态…", progress = 0.65f)
+        }
+
         suspend fun uploadAttachmentIfMissing(fileName: String): Boolean {
             val localFile = attachments.file(fileName)
             if (!localFile.exists() || localFile.length() <= 0L) return false
@@ -332,6 +435,7 @@ object WebDavSyncManager {
             val mime = if (fileName.endsWith(".png", ignoreCase = true)) "image/png" else "image/jpeg"
             client.putBytes(url, localFile.readBytes(), mime)
             remoteAttachmentNames?.add(fileName)
+            reportUnit("正在上传图片附件")
             return true
         }
 
@@ -341,15 +445,8 @@ object WebDavSyncManager {
             val bytes = client.getBytes(cfg.childUrl("attachments", fileName)) ?: return false
             if (bytes.isEmpty()) return false
             attachments.saveRemoteBytes(fileName, bytes)
+            reportUnit("正在下载图片附件")
             return true
-        }
-
-        // 4. 合并备忘录
-        state = SyncState.Syncing("正在同步备忘录与附件…")
-        val localNotesBySync = local.notes.associateBy { it.syncId }
-        val allNoteIds = LinkedHashSet<String>().apply {
-            addAll(localNotesBySync.keys)
-            addAll(remote.notes.keys)
         }
 
         val finalNotes = LinkedHashMap<String, RemoteNoteMeta>()
@@ -391,6 +488,7 @@ object WebDavSyncManager {
                         client.delete(cfg.childUrl("notes", "$sid.bin"))
                     } catch (_: Exception) {
                     }
+                    reportUnit("正在清理已删笔记")
                 }
                 continue
             }
@@ -398,9 +496,10 @@ object WebDavSyncManager {
             when {
                 // 仅本地存在 → 上传
                 ln != null && rn == null -> {
-                    val hash = sha256Hex(ln.body)
+                    val hash = localHashes[sid] ?: sha256Hex(ln.body)
                     client.putBytes(cfg.childUrl("notes", "$sid.bin"), ln.body)
-                    for (f in ln.files) {
+                    reportUnit("正在上传备忘录")
+                    for (f in ln.files.distinct()) {
                         if (uploadAttachmentIfMissing(f)) attachmentsSynced++
                     }
                     finalNotes[sid] = RemoteNoteMeta(
@@ -421,6 +520,7 @@ object WebDavSyncManager {
                 // 仅远端存在 → 下载
                 ln == null && rn != null -> {
                     val body = client.getBytes(cfg.childUrl("notes", "$sid.bin"))
+                    reportUnit("正在下载备忘录")
                     if (body == null) {
                         // 远端正文文件缺失时跳过本次写入，保持远端记录不丢失
                         finalNotes[sid] = rn
@@ -448,7 +548,7 @@ object WebDavSyncManager {
 
                 // 双方都存在 → 增量比对 + 冲突保护
                 ln != null && rn != null -> {
-                    val localHash = sha256Hex(ln.body)
+                    val localHash = localHashes[sid] ?: sha256Hex(ln.body)
                     val metaSame = ln.folderSyncId == rn.folderSyncId &&
                         ln.pinned == rn.pinned &&
                         ln.deleted == rn.deleted &&
@@ -514,6 +614,7 @@ object WebDavSyncManager {
                                     val copySid = UUID.randomUUID().toString()
                                     val copyNow = System.currentTimeMillis()
                                     client.putBytes(cfg.childUrl("notes", "$copySid.bin"), copyBody)
+                                    reportUnit("正在保存冲突副本")
                                     noteUpserts += NotesRepository.RemoteNoteUpsert(
                                         syncId = copySid,
                                         folderSyncId = rn.folderSyncId,
@@ -541,7 +642,8 @@ object WebDavSyncManager {
                                 }
                             }
                             client.putBytes(cfg.childUrl("notes", "$sid.bin"), ln.body)
-                            for (f in ln.files) {
+                            reportUnit("正在上传备忘录")
+                            for (f in ln.files.distinct()) {
                                 if (uploadAttachmentIfMissing(f)) attachmentsSynced++
                             }
                             finalNotes[sid] = RemoteNoteMeta(
@@ -560,6 +662,7 @@ object WebDavSyncManager {
                         } else {
                             // 远端较新胜出
                             val remoteBody = client.getBytes(cfg.childUrl("notes", "$sid.bin"))
+                            reportUnit("正在下载备忘录")
                             if (remoteBody == null) {
                                 finalNotes[sid] = rn
                                 continue
@@ -570,7 +673,8 @@ object WebDavSyncManager {
                                 val copySid = UUID.randomUUID().toString()
                                 val copyNow = System.currentTimeMillis()
                                 client.putBytes(cfg.childUrl("notes", "$copySid.bin"), copyBody)
-                                for (f in ln.files) {
+                                reportUnit("正在保存冲突副本")
+                                for (f in ln.files.distinct()) {
                                     if (uploadAttachmentIfMissing(f)) attachmentsSynced++
                                 }
                                 noteUpserts += NotesRepository.RemoteNoteUpsert(
@@ -623,6 +727,7 @@ object WebDavSyncManager {
         }
 
         // 5. 原子落盘本地数据库
+        state = SyncState.Syncing("正在保存本地数据…", progress = 0.90f, completed = doneUnits, total = totalUnits)
         val now = System.currentTimeMillis()
         val tombstoneCutoff = now - 90L * 24 * 3600 * 1000
         val prunedTombstones = mergedTombstones
@@ -639,7 +744,7 @@ object WebDavSyncManager {
         )
 
         // 6. 最后提交合并后的 manifest.json（作为原子提交点）
-        state = SyncState.Syncing("正在更新云端索引…")
+        state = SyncState.Syncing("正在更新云端索引…", progress = 0.95f, completed = doneUnits, total = totalUnits)
         val nextManifestBytes = encodeManifest(
             syncedAt = now,
             folders = finalFolders.values.toList(),
@@ -647,6 +752,9 @@ object WebDavSyncManager {
             tombstones = prunedTombstones,
         )
         client.putBytes(manifestUrl, nextManifestBytes, "application/json; charset=utf-8")
+
+        state = SyncState.Syncing("同步完成", progress = 1f, completed = totalUnits, total = totalUnits)
+        if (!silent) delay(220L)
 
         return buildSummary(uploadedCount, downloadedCount, attachmentsSynced, conflictCount, folderUpserts.size + folderDeletes.size + noteDeletes.size)
     }

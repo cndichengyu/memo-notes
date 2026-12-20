@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val SYNC_GREEN = Color(0xFF34C759)
 
@@ -163,38 +164,56 @@ fun WebDavSheet(onDismiss: () -> Unit) {
         ) {
             // 实时同步状态卡片
             if (saved.isConfigured || syncState !is SyncState.Idle) {
-                Row(
+                Column(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
                         .background(c.card)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val dotColor = when (syncState) {
-                        is SyncState.Syncing -> c.tint
-                        is SyncState.Success -> SYNC_GREEN
-                        is SyncState.Error -> c.destructive
-                        SyncState.Idle -> c.tertiary
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val dotColor = when (syncState) {
+                            is SyncState.Syncing -> c.tint
+                            is SyncState.Success -> SYNC_GREEN
+                            is SyncState.Error -> c.destructive
+                            SyncState.Idle -> c.tertiary
+                        }
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            val title = when (syncState) {
+                                is SyncState.Syncing -> syncState.stage
+                                is SyncState.Success -> syncState.summary
+                                is SyncState.Error -> "同步失败"
+                                SyncState.Idle -> if (saved.enabled) "已就绪" else "同步已暂停"
+                            }
+                            val sub = when (syncState) {
+                                is SyncState.Syncing -> if (syncState.total > 0) {
+                                    "已完成 ${syncState.completed} / ${syncState.total} 项"
+                                } else {
+                                    "正在通过 WebDAV 增量合并…"
+                                }
+                                is SyncState.Success -> "上次同步：${formatSyncTime(syncState.at)}"
+                                is SyncState.Error -> syncState.message
+                                SyncState.Idle -> if (WebDavSyncManager.lastSyncedAt > 0L) "上次同步：${formatSyncTime(WebDavSyncManager.lastSyncedAt)}" else "点击下方「保存并同步」开始首次同步"
+                            }
+                            T(title, size = 15.sp, weight = FontWeight.SemiBold, color = if (syncState is SyncState.Error) c.destructive else c.label)
+                            Spacer(Modifier.height(2.dp))
+                            T(sub, size = 12.sp, color = c.secondary)
+                        }
+                        if (syncState is SyncState.Syncing && syncState.progress != null) {
+                            Spacer(Modifier.width(8.dp))
+                            T(
+                                "${(syncState.progress * 100).roundToInt()}%",
+                                size = 13.sp,
+                                weight = FontWeight.SemiBold,
+                                color = c.tint,
+                            )
+                        }
                     }
-                    Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor))
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        val title = when (syncState) {
-                            is SyncState.Syncing -> syncState.stage
-                            is SyncState.Success -> syncState.summary
-                            is SyncState.Error -> "同步失败"
-                            SyncState.Idle -> if (saved.enabled) "已就绪" else "同步已暂停"
-                        }
-                        val sub = when (syncState) {
-                            is SyncState.Syncing -> "正在通过 WebDAV 增量合并…"
-                            is SyncState.Success -> "上次同步：${formatSyncTime(syncState.at)}"
-                            is SyncState.Error -> syncState.message
-                            SyncState.Idle -> if (WebDavSyncManager.lastSyncedAt > 0L) "上次同步：${formatSyncTime(WebDavSyncManager.lastSyncedAt)}" else "点击下方「保存并同步」开始首次同步"
-                        }
-                        T(title, size = 15.sp, weight = FontWeight.SemiBold, color = if (syncState is SyncState.Error) c.destructive else c.label)
-                        Spacer(Modifier.height(2.dp))
-                        T(sub, size = 12.sp, color = c.secondary)
+                    if (syncState is SyncState.Syncing) {
+                        Spacer(Modifier.height(10.dp))
+                        IosProgressBar(progress = syncState.progress, height = 6.dp)
                     }
                 }
             }
@@ -391,7 +410,10 @@ fun WebDavSheet(onDismiss: () -> Unit) {
             ) {
                 T(
                     when {
-                        WebDavSyncManager.isSyncing -> "正在同步…"
+                        syncState is SyncState.Syncing -> {
+                            val pct = syncState.progress?.let { " ${(it * 100).roundToInt()}%" }.orEmpty()
+                            "正在同步$pct"
+                        }
                         enabled -> "保存并立即同步"
                         else -> "保存配置"
                     },

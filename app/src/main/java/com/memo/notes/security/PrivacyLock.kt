@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import com.memo.notes.ui.Haptics
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.WeakHashMap
@@ -143,8 +144,10 @@ object PrivacyLock {
     }
 
     fun lockAll() {
+        val wasUnlocked = unlocked
         unlocked = false
         suppressUntilElapsed = 0L
+        if (wasUnlocked) Haptics.lock(com.memo.notes.NotesApp.instance)
     }
 
     /** 关闭隐私笔记保护并清除本机锁配置（调用前须先完成身份验证并解除已锁定笔记） */
@@ -260,8 +263,13 @@ object PrivacyLock {
         runCatching {
             builder.build().authenticate(cancel, executor, object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    Haptics.biometricUnlock(context)
                     if (unlockSession) unlocked = true
                     onSuccess()
+                }
+
+                override fun onAuthenticationFailed() {
+                    Haptics.authFailed(context)
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -270,6 +278,7 @@ object PrivacyLock {
                     ) {
                         onError(null)
                     } else {
+                        Haptics.authFailed(context)
                         onError(errString.toString())
                     }
                 }
@@ -310,8 +319,13 @@ object PrivacyLock {
         runCatching {
             builder.build().authenticate(cancel, executor, object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    Haptics.biometricUnlock(context)
                     unlocked = true
                     onSuccess()
+                }
+
+                override fun onAuthenticationFailed() {
+                    Haptics.authFailed(context)
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -320,6 +334,7 @@ object PrivacyLock {
                     ) {
                         onError(null)
                     } else {
+                        Haptics.authFailed(context)
                         onError(errString.toString())
                     }
                 }

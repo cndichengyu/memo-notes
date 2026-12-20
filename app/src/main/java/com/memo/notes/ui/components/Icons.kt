@@ -441,4 +441,20 @@ object Ic {
         arcTo(7.4f, 7.4f, 0f, false, false, 17.8f, 16.6f)
         moveTo(5f, 19.8f); lineTo(5f, 15.6f); lineTo(9.2f, 15.6f)
     }
+
+    val ArrowUpCircle = icon("arrowUpCircle", 1.8f) {
+        circle(12f, 12f, 8.8f)
+        moveTo(12f, 16f); lineTo(12f, 8.2f)
+        moveTo(8.5f, 11.5f); lineTo(12f, 8f); lineTo(15.5f, 11.5f)
+    }
+
+    val Download = icon("download", 1.8f) {
+        moveTo(12f, 4f); lineTo(12f, 15f)
+        moveTo(8.2f, 11.4f); lineTo(12f, 15.2f); lineTo(15.8f, 11.4f)
+        moveTo(4.8f, 16.5f); lineTo(4.8f, 18.2f)
+        arcTo(1.8f, 1.8f, 0f, false, false, 6.6f, 20f)
+        lineTo(17.4f, 20f)
+        arcTo(1.8f, 1.8f, 0f, false, false, 19.2f, 18.2f)
+        lineTo(19.2f, 16.5f)
+    }
 }

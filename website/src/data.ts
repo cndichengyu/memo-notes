@@ -29,8 +29,8 @@ export const REPO_URL = 'https://github.com/cndichengyu/memo-notes'
 export const RELEASES_URL = `${REPO_URL}/releases`
 export const ISSUES_URL = `${REPO_URL}/issues`
 export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`
-export const DEFAULT_VERSION = 'v1.3.0'
-export const DEFAULT_APK_NAME = 'memo-notes-v1.3.0.apk'
+export const DEFAULT_VERSION = 'v1.4.0'
+export const DEFAULT_APK_NAME = 'memo-notes-v1.4.0.apk'
 export const DEFAULT_APK_URL = `${REPO_URL}/releases/download/${DEFAULT_VERSION}/${DEFAULT_APK_NAME}`
 export const DEFAULT_APK_SIZE = '29.0 MB'
 
@@ -130,8 +130,8 @@ export const FAQ_ITEMS: FaqItem[] = [
   },
   {
     value: 'privacy',
-    title: '应用会上传我的备忘录吗？支持多设备同步吗？',
-    content: '应用默认完全离线运行，没有官方服务器、账号登录、广告或统计追踪。如需多设备同步，可在设置中主动配置自己的 WebDAV 网盘（支持坚果云、Nextcloud、Alist 与家庭 NAS），数据只在你的设备与个人网盘之间直连同步；隐私笔记默认仅留在本机，未开启时首页自动隐藏。',
+    title: '应用会上传我的备忘录吗？支持多设备同步和版本更新吗？',
+    content: '应用默认完全离线运行，没有官方服务器、账号登录、广告或统计追踪。如需多设备同步，可在设置中配置自己的 WebDAV 网盘（支持坚果云、Nextcloud、Alist 与家庭 NAS），并实时查看同步进度；设置中还支持手动或按需开启应用内检查更新，一键查看更新日志并下载安装。隐私笔记默认仅留在本机，未开启时首页自动隐藏。',
   },
   {
     value: 'fonts',
