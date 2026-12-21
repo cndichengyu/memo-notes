@@ -12,6 +12,20 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -57,6 +71,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -109,6 +124,7 @@ import com.memo.notes.ui.theme.LocalIos
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -137,12 +153,65 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
 
     val imeVisible = WindowInsets.isImeVisible
     val imeBottom = WindowInsets.ime.getBottom(density)
+    val navBottomPx = WindowInsets.navigationBars.getBottom(density)
     val minImeRecordPx = with(density) { 180.dp.roundToPx() }
     var panelHeightPx by remember { mutableIntStateOf(0) }
     LaunchedEffect(imeBottom) {
         if (imeBottom >= minImeRecordPx && imeBottom > panelHeightPx) panelHeightPx = imeBottom
     }
     val editing = controller.focused && (imeVisible || panelOpen) && !controller.deleted && !lockedGate
+    val targetPanelPx = (if (panelHeightPx > 0) panelHeightPx else with(density) { 300.dp.roundToPx() } + navBottomPx)
+        .coerceIn(with(density) { 260.dp.roundToPx() } + navBottomPx, with(density) { 420.dp.roundToPx() } + navBottomPx)
+
+    // 底部托盘高度与格式面板展开/收起物理状态：
+    // - 键盘 <-> 格式面板互切时锁住高度，避免工具栏掉到底部再弹回；
+    // - 展开或收起格式面板时带 iOS 弹簧位移与渐显，告别一帧硬切。
+    val panelShow = panelOpen && editing
+    var holdTrayForImeSwitch by remember { mutableStateOf(false) }
+    val panelTrayAnim = remember { Animatable(0f) }
+    val panelRevealAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(panelShow, targetPanelPx) {
+        if (panelShow) {
+            holdTrayForImeSwitch = false
+            val swapFromIme = imeBottom >= minImeRecordPx
+            if (swapFromIme) {
+                panelTrayAnim.snapTo(maxOf(imeBottom, targetPanelPx).toFloat())
+                panelRevealAnim.snapTo(0f)
+                launch { panelTrayAnim.animateTo(targetPanelPx.toFloat(), spring(dampingRatio = 0.88f, stiffness = 420f)) }
+                panelRevealAnim.animateTo(1f, spring(dampingRatio = 0.84f, stiffness = 420f))
+            } else {
+                launch { panelTrayAnim.animateTo(targetPanelPx.toFloat(), spring(dampingRatio = 0.86f, stiffness = 400f)) }
+                panelRevealAnim.animateTo(1f, tween(210, easing = FastOutSlowInEasing))
+            }
+        } else {
+            if (holdTrayForImeSwitch) {
+                panelRevealAnim.animateTo(0f, tween(140, easing = FastOutSlowInEasing))
+            } else {
+                launch { panelRevealAnim.animateTo(0f, tween(160, easing = FastOutSlowInEasing)) }
+                panelTrayAnim.animateTo(0f, spring(dampingRatio = 0.90f, stiffness = 420f))
+            }
+        }
+    }
+    LaunchedEffect(holdTrayForImeSwitch, imeVisible) {
+        if (!holdTrayForImeSwitch) return@LaunchedEffect
+        if (imeVisible) {
+            delay(80)
+            holdTrayForImeSwitch = false
+            panelTrayAnim.snapTo(0f)
+        } else {
+            delay(340)
+            holdTrayForImeSwitch = false
+            if (!panelShow) panelTrayAnim.animateTo(0f, spring(dampingRatio = 0.90f, stiffness = 420f))
+        }
+    }
+    val effectivePanelTrayPx = when {
+        panelShow -> panelTrayAnim.value.roundToInt()
+        holdTrayForImeSwitch -> maxOf(panelTrayAnim.value.roundToInt(), targetPanelPx)
+        else -> panelTrayAnim.value.roundToInt()
+    }
+    val bottomTrayPx = maxOf(imeBottom, effectivePanelTrayPx)
+    val barBottomInsetDp = with(density) { (navBottomPx - bottomTrayPx).coerceAtLeast(0).toDp() }
 
     // 隐私笔记状态变化：上锁时立即保存并清空缓冲区；解锁后按需加载正文
     LaunchedEffect(lockedGate) {
@@ -168,7 +237,10 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
     // 面板打开时用户又点了正文、键盘重新弹出：收起面板。
     // 只看键盘状态的变化；刚打开面板时键盘还没收完，不能因此把面板关掉。
     LaunchedEffect(imeVisible) {
-        if (imeVisible && panelOpen) panelOpen = false
+        if (imeVisible && panelOpen) {
+            holdTrayForImeSwitch = true
+            panelOpen = false
+        }
     }
     // 进入编辑态时自动退出页内查找，避免查找条遮挡顶部文字
     LaunchedEffect(editing) {
@@ -202,7 +274,11 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
         when {
             moreMenu -> moreMenu = false
             attachMenu -> attachMenu = false
-            panelOpen -> { panelOpen = false; controller.showKeyboard(context) }
+            panelOpen -> {
+                holdTrayForImeSwitch = true
+                panelOpen = false
+                controller.showKeyboard(context)
+            }
             finding -> { finding = false; controller.editor?.clearFind() }
             else -> controller.endEditing(context)
         }
@@ -292,8 +368,13 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                     }
                 }
 
-                if (!lockedGate && controller.deleted) {
-                    DeletedBanner(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 62.dp)) { controller.restore() }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !lockedGate && controller.deleted,
+                    enter = fadeIn(tween(180)) + slideInVertically(spring(0.84f, 440f)) { -it / 2 },
+                    exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 2 },
+                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 62.dp),
+                ) {
+                    DeletedBanner(Modifier) { controller.restore() }
                 }
 
                 FloatingTopBar(
@@ -302,6 +383,7 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                     background = c.editorBg,
                     left = {
                         GlassCircle(Ic.ChevronLeft) {
+                            holdTrayForImeSwitch = false
                             panelOpen = false
                             attachMenu = false
                             moreMenu = false
@@ -310,189 +392,263 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                         }
                     },
                     right = {
-                        if (lockedGate) {
-                            // 锁定时不显示共享/编辑/菜单
-                        } else if (editing) {
-                            GlassCapsule {
-                                CapsuleButton(Ic.Undo, enabled = controller.canUndo) { controller.editor?.undo() }
-                                CapsuleButton(Ic.Redo, enabled = controller.canRedo) { controller.editor?.redo() }
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            TintCircle(Ic.Check) {
-                                panelOpen = false
-                                attachMenu = false
-                                controller.endEditing(context)
-                            }
-                        } else {
-                            if (controller.locked && !controller.deleted) {
-                                GlassCircle(Ic.Unlock, tint = c.tint) {
-                                    panelOpen = false
-                                    attachMenu = false
-                                    moreMenu = false
-                                    controller.flush()
-                                    PrivacyLock.lockAll()
-                                }
-                                Spacer(Modifier.width(10.dp))
-                            }
-                            GlassCapsule {
-                                CapsuleButton(Ic.Share) {
-                                    moreMenu = false
-                                    attachMenu = false
-                                    val send = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, controller.shareText())
+                        AnimatedContent(
+                            targetState = when {
+                                lockedGate -> 0
+                                editing -> 1
+                                else -> 2
+                            },
+                            contentAlignment = Alignment.CenterEnd,
+                            transitionSpec = {
+                                ((fadeIn(tween(180)) + scaleIn(spring(0.82f, 480f), initialScale = 0.90f))
+                                    .togetherWith(fadeOut(tween(130)) + scaleOut(tween(140), targetScale = 0.90f)))
+                                    .using(SizeTransform(clip = false))
+                            },
+                            label = "editorTopRight",
+                        ) { mode ->
+                            when (mode) {
+                                0 -> Spacer(Modifier.width(1.dp))
+                                1 -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                    GlassCapsule {
+                                        CapsuleButton(Ic.Undo, enabled = controller.canUndo) { controller.editor?.undo() }
+                                        CapsuleButton(Ic.Redo, enabled = controller.canRedo) { controller.editor?.redo() }
                                     }
-                                    runCatching { context.startActivity(Intent.createChooser(send, "共享备忘录")) }
+                                    Spacer(Modifier.width(10.dp))
+                                    TintCircle(Ic.Check) {
+                                        holdTrayForImeSwitch = false
+                                        panelOpen = false
+                                        attachMenu = false
+                                        controller.endEditing(context)
+                                    }
                                 }
-                                CapsuleButton(Ic.Ellipsis) {
-                                    attachMenu = false
-                                    moreMenu = !moreMenu
+                                else -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (controller.locked && !controller.deleted) {
+                                        GlassCircle(Ic.Unlock, tint = c.tint) {
+                                            holdTrayForImeSwitch = false
+                                            panelOpen = false
+                                            attachMenu = false
+                                            moreMenu = false
+                                            controller.flush()
+                                            PrivacyLock.lockAll()
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                    }
+                                    GlassCapsule {
+                                        CapsuleButton(Ic.Share) {
+                                            moreMenu = false
+                                            attachMenu = false
+                                            val snap = controller.snapshotForShare()
+                                            val send = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, com.memo.notes.editor.DocSpannable.toShareText(snap))
+                                                putExtra(Intent.EXTRA_HTML_TEXT, com.memo.notes.editor.DocSpannable.toShareHtml(snap))
+                                            }
+                                            runCatching { context.startActivity(Intent.createChooser(send, "共享备忘录")) }
+                                        }
+                                        CapsuleButton(Ic.Ellipsis) {
+                                            attachMenu = false
+                                            moreMenu = !moreMenu
+                                        }
+                                    }
                                 }
                             }
                         }
                     },
                 )
 
-                if (!lockedGate && finding) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = !lockedGate && finding,
+                    enter = fadeIn(tween(180)) + slideInVertically(spring(0.84f, 460f)) { -it / 2 },
+                    exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 2 },
+                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 62.dp),
+                ) {
                     FindBar(
                         controller = controller,
-                        modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 62.dp),
+                        modifier = Modifier,
                         onDone = { finding = false; controller.editor?.clearFind() },
                     )
                 }
 
-                if (!lockedGate && !editing && !controller.deleted && !finding) {
-                    Row(
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                // 统一底部工具容器：非编辑态 <-> 编辑态丝滑交叉形变并随键盘/格式面板一体升降
+                val panelCollapsing = !editing && !lockedGate && panelTrayAnim.value > 28f
+                val showAccessoryBar = editing || panelCollapsing
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = barBottomInsetDp),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !lockedGate && !showAccessoryBar && !controller.deleted && !finding,
+                        enter = fadeIn(tween(200)) +
+                            slideInVertically(spring(dampingRatio = 0.84f, stiffness = 460f)) { it / 2 } +
+                            scaleIn(spring(dampingRatio = 0.84f, stiffness = 460f), initialScale = 0.94f),
+                        exit = fadeOut(tween(140)) +
+                            slideOutVertically(tween(170, easing = FastOutSlowInEasing)) { -it / 3 } +
+                            scaleOut(tween(150), targetScale = 0.94f),
                     ) {
-                        GlassCapsule {
-                            CapsuleButton(Ic.Checklist) {
-                                attachMenu = false
-                                controller.startEditing(context, atEnd = true)
-                                controller.editor?.let { ed ->
-                                    val s = ed.text!!
-                                    val pos = ed.selectionStart
-                                    if (pos > 0 && s[pos - 1] != '\n') s.insert(pos, "\n")
-                                    if (ed.currentFormat().list != ListKind.CHECK) ed.toggleChecklist()
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            GlassCapsule {
+                                CapsuleButton(Ic.Checklist) {
+                                    attachMenu = false
+                                    controller.startEditing(context, atEnd = true)
+                                    controller.editor?.let { ed ->
+                                        val s = ed.text!!
+                                        val pos = ed.selectionStart
+                                        if (pos > 0 && s[pos - 1] != '\n') s.insert(pos, "\n")
+                                        if (ed.currentFormat().list != ListKind.CHECK) ed.toggleChecklist()
+                                    }
                                 }
+                                CapsuleButton(Ic.Paperclip, active = attachMenu) {
+                                    moreMenu = false
+                                    attachMenu = !attachMenu
+                                }
+                                CapsuleButton(Ic.Pen) { openSketch() }
                             }
-                            CapsuleButton(Ic.Paperclip, active = attachMenu) {
+                            Spacer(Modifier.weight(1f))
+                            GlassCircle(Ic.Compose) {
+                                attachMenu = false
                                 moreMenu = false
-                                attachMenu = !attachMenu
+                                controller.endEditing(context)
+                                nav.replaceTop(Route.Editor(null, controller.folderId, initialLocked = controller.locked))
                             }
-                            CapsuleButton(Ic.Pen) { openSketch() }
                         }
-                        Spacer(Modifier.weight(1f))
-                        GlassCircle(Ic.Compose) {
-                            attachMenu = false
-                            moreMenu = false
-                            controller.endEditing(context)
-                            nav.replaceTop(Route.Editor(null, controller.folderId, initialLocked = controller.locked))
-                        }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showAccessoryBar,
+                        enter = fadeIn(tween(200)) +
+                            slideInVertically(spring(dampingRatio = 0.82f, stiffness = 440f)) { it / 2 } +
+                            scaleIn(spring(dampingRatio = 0.82f, stiffness = 440f), initialScale = 0.93f),
+                        exit = fadeOut(tween(140)) +
+                            slideOutVertically(tween(170, easing = FastOutSlowInEasing)) { it / 2 } +
+                            scaleOut(tween(150), targetScale = 0.93f),
+                    ) {
+                        AccessoryBar(
+                            panelOpen = panelOpen,
+                            attachOpen = attachMenu,
+                            onFormat = {
+                                attachMenu = false
+                                if (panelOpen) {
+                                    holdTrayForImeSwitch = true
+                                    panelOpen = false
+                                    controller.showKeyboard(context)
+                                } else {
+                                    panelOpen = true
+                                    controller.hideKeyboardKeepFocus(context)
+                                }
+                            },
+                            onChecklist = {
+                                attachMenu = false
+                                controller.editor?.toggleChecklist()
+                            },
+                            onTable = {
+                                attachMenu = false
+                                controller.insert(TableAttachment(0, List(3) { List(3) { "" } }))
+                            },
+                            onAttach = { attachMenu = !attachMenu },
+                            onPen = ::openSketch,
+                            onDone = {
+                                holdTrayForImeSwitch = false
+                                attachMenu = false
+                                panelOpen = false
+                                controller.endEditing(context)
+                            },
+                        )
                     }
                 }
 
-                if (editing) {
-                    AccessoryBar(
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                        panelOpen = panelOpen,
-                        attachOpen = attachMenu,
-                        onFormat = {
-                            attachMenu = false
-                            if (panelOpen) {
-                                panelOpen = false
-                                controller.showKeyboard(context)
-                            } else {
-                                panelOpen = true
-                                controller.hideKeyboardKeepFocus(context)
-                            }
-                        },
-                        onChecklist = {
-                            attachMenu = false
-                            controller.editor?.toggleChecklist()
-                        },
-                        onTable = {
-                            attachMenu = false
+                // 窗内浮层插入菜单：支持双向液态绽放/回缩动画，不抢 EditText 焦点
+                IosInlineMenu(
+                    visible = !lockedGate && attachMenu,
+                    alignment = if (editing) Alignment.BottomCenter else Alignment.BottomStart,
+                    transformOrigin = if (editing) TransformOrigin(0.62f, 1f) else TransformOrigin(0.28f, 1f),
+                    modifier = Modifier.padding(
+                        start = if (editing) 0.dp else 16.dp,
+                        bottom = barBottomInsetDp + 66.dp,
+                    ),
+                    onDismiss = { attachMenu = false },
+                    items = listOf(
+                        MenuItem("选择照片", Ic.Photo, onClick = ::launchPhotoPicker),
+                        MenuItem("拍照", Ic.Camera, onClick = ::launchCamera),
+                        MenuItem("插入表格", Ic.Table) {
                             controller.insert(TableAttachment(0, List(3) { List(3) { "" } }))
                         },
-                        onAttach = { attachMenu = !attachMenu },
-                        onPen = ::openSketch,
-                        onDone = {
-                            attachMenu = false
-                            panelOpen = false
-                            controller.endEditing(context)
-                        },
-                    )
-                }
+                    ),
+                )
 
-                // 窗内浮层插入菜单：不创建独立 PopupWindow，彻底根治编辑态抢焦点/闪屏问题
-                if (!lockedGate && attachMenu) {
-                    IosInlineMenu(
-                        alignment = if (editing) Alignment.BottomCenter else Alignment.BottomStart,
-                        transformOrigin = if (editing) TransformOrigin(0.62f, 1f) else TransformOrigin(0.28f, 1f),
-                        modifier = if (editing) {
-                            Modifier.padding(bottom = 66.dp)
-                        } else {
-                            Modifier.navigationBarsPadding().padding(start = 16.dp, bottom = 66.dp)
+                // 顶部“更多”菜单同样支持双向液态绽放/回缩动画
+                IosInlineMenu(
+                    visible = !lockedGate && moreMenu,
+                    alignment = Alignment.TopEnd,
+                    transformOrigin = TransformOrigin(0.92f, 0f),
+                    modifier = Modifier.statusBarsPadding().padding(top = 62.dp, end = 16.dp),
+                    onDismiss = { moreMenu = false },
+                    items = if (controller.deleted) listOf(
+                        MenuItem("恢复", Ic.Restore) { controller.restore() },
+                    ) else listOf(
+                        MenuItem("在备忘录中查找", Ic.Search) { finding = true },
+                        MenuItem("移动备忘录", Ic.MoveFolder) { moving = true },
+                        MenuItem(if (controller.pinned) "取消置顶" else "置顶", Ic.Pin) { controller.togglePin() },
+                        MenuItem(
+                            title = if (controller.locked) "移出隐私笔记" else "移入隐私笔记",
+                            icon = if (controller.locked) Ic.Unlock else Ic.Lock,
+                        ) {
+                            if (controller.locked) {
+                                controller.updateLocked(false)
+                            } else if (PrivacyLock.isConfigured) {
+                                controller.updateLocked(true)
+                            } else {
+                                showSetPasswordForLock = true
+                            }
                         },
-                        onDismiss = { attachMenu = false },
-                        items = listOf(
-                            MenuItem("选择照片", Ic.Photo, onClick = ::launchPhotoPicker),
-                            MenuItem("拍照", Ic.Camera, onClick = ::launchCamera),
-                            MenuItem("插入表格", Ic.Table) {
-                                controller.insert(TableAttachment(0, List(3) { List(3) { "" } }))
-                            },
-                        ),
-                    )
-                }
-
-                // 顶部“更多”菜单同样采用窗内浮层，与查找栏/键盘零冲突
-                if (!lockedGate && moreMenu) {
-                    IosInlineMenu(
-                        alignment = Alignment.TopEnd,
-                        transformOrigin = TransformOrigin(0.92f, 0f),
-                        modifier = Modifier.statusBarsPadding().padding(top = 62.dp, end = 16.dp),
-                        onDismiss = { moreMenu = false },
-                        items = if (controller.deleted) listOf(
-                            MenuItem("恢复", Ic.Restore) { controller.restore() },
-                        ) else listOf(
-                            MenuItem("在备忘录中查找", Ic.Search) { finding = true },
-                            MenuItem("移动备忘录", Ic.MoveFolder) { moving = true },
-                            MenuItem(if (controller.pinned) "取消置顶" else "置顶", Ic.Pin) { controller.togglePin() },
-                            MenuItem(
-                                title = if (controller.locked) "移出隐私笔记" else "移入隐私笔记",
-                                icon = if (controller.locked) Ic.Unlock else Ic.Lock,
-                            ) {
-                                if (controller.locked) {
-                                    controller.updateLocked(false)
-                                } else if (PrivacyLock.isConfigured) {
-                                    controller.updateLocked(true)
-                                } else {
-                                    showSetPasswordForLock = true
-                                }
-                            },
-                            null,
-                            MenuItem("删除", Ic.Trash, destructive = true) { controller.trash { nav.pop() } },
-                        ),
-                    )
-                }
+                        null,
+                        MenuItem("删除", Ic.Trash, destructive = true) { controller.trash { nav.pop() } },
+                    ),
+                )
             }
 
-            if (panelOpen && editing) {
-                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val rawH = if (panelHeightPx > 0) with(density) { panelHeightPx.toDp() } else 300.dp + navBottom
-                val h = rawH.coerceIn(260.dp + navBottom, 420.dp + navBottom)
-                FormatPanel(controller.format, controller.editor, h) {
-                    panelOpen = false
-                    controller.showKeyboard(context)
+            // 底部键盘 / 格式面板统一弹性托盘
+            val trayDp = with(density) { bottomTrayPx.toDp() }
+            if (bottomTrayPx > 0 || panelRevealAnim.value > 0.01f) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(trayDp)
+                        .clipToBounds(),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    val reveal = panelRevealAnim.value
+                    if (panelShow || reveal > 0.01f) {
+                        val panelH = with(density) { targetPanelPx.toDp() }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(panelH)
+                                .graphicsLayer {
+                                    alpha = reveal.coerceIn(0f, 1f)
+                                    val slideDp = 36.dp.toPx()
+                                    translationY = (1f - reveal) * slideDp
+                                    val sc = 0.96f + 0.04f * reveal
+                                    scaleX = sc
+                                    scaleY = sc
+                                    transformOrigin = TransformOrigin(0.5f, 1f)
+                                }
+                        ) {
+                            FormatPanel(controller.format, controller.editor, panelH) {
+                                holdTrayForImeSwitch = true
+                                panelOpen = false
+                                controller.showKeyboard(context)
+                            }
+                        }
+                    }
                 }
-            } else {
-                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime))
             }
         }
     }
@@ -621,7 +777,8 @@ private fun DeletedBanner(modifier: Modifier, onRestore: () -> Unit) {
                 frostStrength = 0.34f,
                 blurRadiusDp = 5.5f,
                 elevation = 8.dp,
-                enableGelPull = false,
+                swellPressScale = 1.022f,
+                enableGelPull = true,
             )
             .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -653,7 +810,8 @@ private fun FindBar(controller: EditorController, modifier: Modifier, onDone: ()
                 shape = CircleShape,
                 frostStrength = 0.34f,
                 blurRadiusDp = 5.5f,
-                enableGelPull = false,
+                swellPressScale = 1.025f,
+                enableGelPull = true,
             )
             .padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

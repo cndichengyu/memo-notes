@@ -367,5 +367,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
         context.getSystemService(InputMethodManager::class.java)?.showSoftInput(ed, InputMethodManager.SHOW_IMPLICIT)
     }
 
-    fun shareText(): String = com.memo.notes.editor.DocSpannable.toShareText(editor?.snapshot() ?: NoteDoc.empty())
+    fun snapshotForShare(): NoteDoc = editor?.snapshot() ?: NoteDoc.empty()
+
+    fun shareText(): String = com.memo.notes.editor.DocSpannable.toShareText(snapshotForShare())
 }

@@ -983,10 +983,19 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
             android.R.id.paste -> {
                 val frag = clipFragment
                 val cm = context.getSystemService(ClipboardManager::class.java)
-                val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                val item = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)
+                val clip = item?.coerceToText(context)?.toString()
                 if (frag != null && clip == frag.text) {
                     pasteFragment(frag)
                     return true
+                }
+                val html = item?.htmlText?.takeIf { it.isNotBlank() }
+                if (html != null) {
+                    val imported = runCatching { com.memo.notes.doc.RichTextImporter.fromHtml(html) }.getOrNull()
+                    if (imported != null && !imported.isBlank) {
+                        pasteFragment(imported)
+                        return true
+                    }
                 }
                 return super.onTextContextMenuItem(android.R.id.pasteAsPlainText)
             }

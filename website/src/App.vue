@@ -548,9 +548,9 @@ onUnmounted(() => {
                       <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
                     </svg>
                   </div>
-                  <h3>轻快原生与液态玻璃手感</h3>
+                  <h3>轻快原生与统一液态玻璃手感</h3>
                   <p>
-                    设置中一键开启 <strong>Liquid Glass 液态玻璃</strong>：实时光学折射、果冻弹性按压拖动、液态菜单绽放与透明玻璃开关。
+                    设置中一键开启 <strong>Liquid Glass 液态玻璃</strong>：全界面统一的跟手果冻拉伸、随指滑动高光、丝滑编辑面板过渡与透明玻璃开关；同时支持通过系统分享直接接收其他应用的富文本与图片。
                   </p>
                 </div>
                 <div class="bento-switch-box">

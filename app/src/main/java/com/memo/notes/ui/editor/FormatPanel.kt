@@ -1,5 +1,12 @@
 package com.memo.notes.ui.editor
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -151,40 +158,46 @@ fun FormatPanel(state: FormatState, editor: RichEditText?, height: Dp, onClose: 
             }
         }
 
-        if (showColors) {
-            Spacer(Modifier.height(12.dp))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(c.panelButton)
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                Box(
+        AnimatedVisibility(
+            visible = showColors,
+            enter = expandVertically(spring(dampingRatio = 0.82f, stiffness = 460f)) + fadeIn(tween(160)),
+            exit = shrinkVertically(tween(170)) + fadeOut(tween(130)),
+        ) {
+            Column {
+                Spacer(Modifier.height(12.dp))
+                Row(
                     Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .border(1.5.dp, c.tertiary, CircleShape)
-                        .pressScale { editor?.setColor(-1) },
-                    contentAlignment = Alignment.Center,
-                ) { Box(Modifier.size(width = 18.dp, height = 1.5.dp).background(c.destructive)) }
-                colors.forEachIndexed { i, col ->
-                    val sel = state.color == i || state.highlight == i
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(c.panelButton)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
                     Box(
                         Modifier
                             .size(30.dp)
                             .clip(CircleShape)
-                            .background(col)
-                            .border(if (sel) 3.dp else 0.dp, if (sel) c.panelButton else Color.Transparent, CircleShape)
-                            .pressScale {
-                                lastColor = i
-                                prefs.edit().putInt("lastColor", i).apply()
-                                editor?.setColor(i)
-                            },
-                    )
+                            .border(1.5.dp, c.tertiary, CircleShape)
+                            .pressScale { editor?.setColor(-1) },
+                        contentAlignment = Alignment.Center,
+                    ) { Box(Modifier.size(width = 18.dp, height = 1.5.dp).background(c.destructive)) }
+                    colors.forEachIndexed { i, col ->
+                        val sel = state.color == i || state.highlight == i
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(col)
+                                .border(if (sel) 3.dp else 0.dp, if (sel) c.panelButton else Color.Transparent, CircleShape)
+                                .pressScale {
+                                    lastColor = i
+                                    prefs.edit().putInt("lastColor", i).apply()
+                                    editor?.setColor(i)
+                                },
+                        )
+                    }
                 }
             }
         }

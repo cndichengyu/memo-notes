@@ -30,7 +30,7 @@ class WebDavClient(private val config: WebDavConfig) {
     private fun req(url: String): Request.Builder = Request.Builder()
         .url(url)
         .header("Authorization", authHeader)
-        .header("User-Agent", "MemoNotes-Android/1.4")
+        .header("User-Agent", "MemoNotes-Android/1.5")
 
     private inline fun <T> execute(request: Request, handle: (Int, okhttp3.Response) -> T): T {
         val resp = try {

@@ -5,11 +5,13 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
 import com.memo.notes.doc.Attachment
+import com.memo.notes.doc.CharKind
 import com.memo.notes.doc.CharRun
 import com.memo.notes.doc.ImageAttachment
 import com.memo.notes.doc.ListKind
 import com.memo.notes.doc.NoteDoc
 import com.memo.notes.doc.ParaAttrs
+import com.memo.notes.doc.ParaStyle
 import com.memo.notes.doc.TableAttachment
 
 /**
@@ -130,6 +132,123 @@ object DocSpannable {
         }
         return sb.toString().trim()
     }
+
+    /** 富文本 HTML 导出（供分享给其他支持富文本的应用，或跨应用回传保留排版） */
+    fun toShareHtml(doc: NoteDoc): String {
+        val fgPalette = arrayOf("#AF52DE", "#FF2D55", "#F08A24", "#00B5AD", "#007AFF")
+        val bgPalette = arrayOf("#EED6FA", "#FFD6DF", "#FFE6BF", "#C8F3F0", "#CCE6FF")
+        val attByOffset = doc.attachments.associateBy { it.offset }
+        val sb = StringBuilder(doc.text.length * 2)
+        val lines = doc.text.split('\n')
+        var offset = 0
+        lines.forEachIndexed { idx, raw ->
+            val lineStart = offset
+            val lineEnd = offset + raw.length
+            offset = lineEnd + 1
+            val a = doc.paras.getOrElse(idx) { ParaAttrs.BODY }
+
+            // 独占表格段落直接输出 HTML <table>
+            if (raw.length == 1 && raw[0] == NoteDoc.OBJ) {
+                val tbl = attByOffset[lineStart] as? TableAttachment
+                if (tbl != null) {
+                    sb.append("<table>")
+                    for (row in tbl.cells) {
+                        sb.append("<tr>")
+                        for (cell in row) sb.append("<td>").append(escHtml(cell)).append("</td>")
+                        sb.append("</tr>")
+                    }
+                    sb.append("</table>")
+                }
+                return@forEachIndexed
+            }
+
+            val inner = renderInlineHtml(doc.text, lineStart, lineEnd, doc.runs, fgPalette, bgPalette)
+            val content = inner.ifEmpty { "<br>" }
+            val tag = when (a.style) {
+                ParaStyle.TITLE -> "h1"
+                ParaStyle.HEADING -> "h2"
+                ParaStyle.SUBHEADING -> "h3"
+                ParaStyle.MONO -> "pre"
+                ParaStyle.BODY -> "p"
+            }
+            val wrapped = when (a.list) {
+                ListKind.BULLET, ListKind.DASH -> "<ul><li>$content</li></ul>"
+                ListKind.NUMBER -> "<ol><li>$content</li></ol>"
+                ListKind.CHECK -> "<ul><li><input type=\"checkbox\"${if (a.checked) " checked" else ""}> $content</li></ul>"
+                ListKind.NONE -> "<$tag>$content</$tag>"
+            }
+            if (a.quote) sb.append("<blockquote>").append(wrapped).append("</blockquote>")
+            else sb.append(wrapped)
+        }
+        return sb.toString()
+    }
+
+    private fun renderInlineHtml(
+        text: String,
+        lineStart: Int,
+        lineEnd: Int,
+        runs: List<CharRun>,
+        fgPalette: Array<String>,
+        bgPalette: Array<String>,
+    ): String {
+        if (lineEnd <= lineStart) return ""
+        val active = runs.filter { it.end > lineStart && it.start < lineEnd }
+        if (active.isEmpty()) {
+            return escHtml(text.substring(lineStart, lineEnd).replace(NoteDoc.OBJ.toString(), ""))
+        }
+        val pts = sortedSetOf(lineStart, lineEnd)
+        for (r in active) {
+            pts += r.start.coerceIn(lineStart, lineEnd)
+            pts += r.end.coerceIn(lineStart, lineEnd)
+        }
+        val arr = pts.toIntArray()
+        val sb = StringBuilder()
+        for (k in 0 until arr.size - 1) {
+            val s = arr[k]
+            val e = arr[k + 1]
+            if (e <= s) continue
+            val chunk = text.substring(s, e).replace(NoteDoc.OBJ.toString(), "")
+            if (chunk.isEmpty()) continue
+            var seg = escHtml(chunk)
+            var bold = false
+            var italic = false
+            var under = false
+            var strike = false
+            var fg: Int? = null
+            var bg: Int? = null
+            for (r in active) {
+                if (r.start <= s && r.end >= e) {
+                    when (r.kind) {
+                        CharKind.BOLD -> bold = true
+                        CharKind.ITALIC -> italic = true
+                        CharKind.UNDERLINE -> under = true
+                        CharKind.STRIKE -> strike = true
+                        CharKind.COLOR -> fg = r.value
+                        CharKind.HIGHLIGHT -> bg = r.value
+                    }
+                }
+            }
+            if (bold) seg = "<b>$seg</b>"
+            if (italic) seg = "<i>$seg</i>"
+            if (under) seg = "<u>$seg</u>"
+            if (strike) seg = "<s>$seg</s>"
+            if (fg != null || bg != null) {
+                val css = buildString {
+                    fg?.let { append("color:").append(fgPalette[it.coerceIn(0, 4)]).append(';') }
+                    bg?.let { append("background-color:").append(bgPalette[it.coerceIn(0, 4)]).append(';') }
+                }
+                seg = "<span style=\"$css\">$seg</span>"
+            }
+            sb.append(seg)
+        }
+        return sb.toString()
+    }
+
+    private fun escHtml(s: String): String = s
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
 
     fun removeAll(s: Spannable, type: Class<*>) {
         for (sp in s.getSpans(0, s.length, type)) s.removeSpan(sp)

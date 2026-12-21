@@ -197,7 +197,7 @@ fun Modifier.liquidGlassSurface(
     enabled: Boolean = true,
     normalPressScale: Float = 0.9f,
     swellPressScale: Float = 1.08f,
-    enableGelPull: Boolean = clickable,
+    enableGelPull: Boolean = true,
     groupState: GlassGroupState? = null,
     openFlash: Boolean = false,
     onClick: (() -> Unit)? = null,
@@ -280,6 +280,7 @@ fun Modifier.liquidGlassSurface(
     val targetSwell = when {
         !isPressedNow -> 1f
         groupState != null && !clickable -> 1.045f
+        !clickable -> swellPressScale.coerceAtMost(1.028f)
         else -> swellPressScale
     }
     val swellX by animateFloatAsState(
@@ -344,26 +345,30 @@ fun Modifier.liquidGlassSurface(
         }
     }
 
-    // 苹果原版果冻微距拖拽拉扯（PULL）：放在 graphicsLayer 之前采集未变形坐标，杜绝拖拽反馈抖动，同时不拦截点击
-    val pullMod = if ((enableGelPull || groupState != null) && enabled) {
-        Modifier.pointerInput(enableGelPull, groupState, dpPx) {
+    // 苹果原版果冻微距拖拽拉扯（PULL）：统一覆盖所有液态玻璃控件（按钮、胶囊组、搜索栏、悬浮菜单等）
+    // 放在 graphicsLayer 之前采集未变形坐标，杜绝拖拽反馈抖动，同时不消费事件，不干扰子控件点击/输入/滚动
+    val pullMod = if ((enableGelPull || clickable || groupState != null) && enabled) {
+        Modifier.pointerInput(enableGelPull, clickable, groupState, dpPx) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (clickable) {
-                    touchLocal = down.position
-                    localPressed = true
-                    pulseTrigger++
-                }
+                touchLocal = down.position
+                localPressed = true
+                pulseTrigger++
                 val startPos = down.position
                 val longer = maxOf(size.width, size.height).toFloat().coerceAtLeast(1f)
                 val isSmall = longer <= 72f * dpPx
-                val maxReach = if (isSmall) (4f * dpPx + 0.15f * longer) else min(3f * dpPx + 0.04f * longer, 10f * dpPx)
+                val isContainer = !clickable && groupState == null
+                val maxReach = when {
+                    isSmall -> 4f * dpPx + 0.15f * longer
+                    isContainer -> min(2.5f * dpPx + 0.025f * longer, 6.5f * dpPx)
+                    else -> min(3f * dpPx + 0.04f * longer, 10f * dpPx)
+                }
                 var pulled = false
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.firstOrNull { it.id == down.id }
                     if (change == null || !change.pressed) {
-                        if (clickable) localPressed = false
+                        localPressed = false
                         if (pulled) {
                             val fromX = dragPullX
                             val fromY = dragPullY
@@ -382,16 +387,19 @@ fun Modifier.liquidGlassSurface(
                         }
                         break
                     }
-                    if (clickable || groupState?.pressed == true) {
-                        val dx = change.position.x - startPos.x
-                        val dy = change.position.y - startPos.y
-                        val tx = rubberBand(dx, maxReach)
-                        val ty = rubberBand(dy, maxReach)
-                        pulled = true
-                        pulling = true
-                        dragPullX = tx
-                        dragPullY = ty
-                    }
+                    // 内部光斑实时追随手指滑动
+                    touchLocal = Offset(
+                        change.position.x.coerceIn(0f, size.width.toFloat().coerceAtLeast(1f)),
+                        change.position.y.coerceIn(0f, size.height.toFloat().coerceAtLeast(1f)),
+                    )
+                    val dx = change.position.x - startPos.x
+                    val dy = change.position.y - startPos.y
+                    val tx = rubberBand(dx, maxReach)
+                    val ty = rubberBand(dy, maxReach)
+                    pulled = true
+                    pulling = true
+                    dragPullX = tx
+                    dragPullY = ty
                 }
             }
         }

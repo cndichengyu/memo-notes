@@ -131,6 +131,20 @@ class Navigator {
         entries.add(NavEntry(r, initialOffset = 0f))
     }
 
+    /** 接收外部分享后直达新备忘录（忽略瞬时转场锁，支持冷启动与热启动） */
+    fun openSharedNote(r: Route.Editor) {
+        val topRoute = entries.lastOrNull()?.route
+        if (topRoute is Route.Editor) {
+            val old = entries.removeAt(entries.lastIndex)
+            onRemoved(old.route)
+            entries.add(NavEntry(r, initialOffset = 0f))
+            busy = false
+        } else {
+            entries.add(NavEntry(r, initialOffset = 0f))
+            busy = false
+        }
+    }
+
     internal fun finishPop(entry: NavEntry) {
         if (entries.size > 1 && entries.last() === entry) {
             // 不重置 entry.offset：下一帧重组真正移除该页前，它仍保持在屏幕外（offset = 1f）

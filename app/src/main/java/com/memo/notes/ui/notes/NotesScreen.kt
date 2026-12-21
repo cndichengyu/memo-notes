@@ -352,26 +352,25 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
             }
         }
 
-        if (topMenu) {
-            IosInlineMenu(
-                alignment = Alignment.TopEnd,
-                transformOrigin = TransformOrigin(0.92f, 0f),
-                modifier = Modifier.statusBarsPadding().padding(top = 62.dp, end = 16.dp),
-                onDismiss = { topMenu = false },
-                items = if (trash) listOf(
-                    MenuItem("选择备忘录", Ic.SelectCircle) { selecting = true },
-                    MenuItem("全部删除", Ic.Trash, destructive = true) { confirm = Confirm.EmptyTrash },
-                ) else listOf(
-                    if (gallery) MenuItem("以列表显示", Ic.ListIcon) { gallery = false; app.prefs.edit().putBoolean("gallery", false).apply() }
-                    else MenuItem("以画廊显示", Ic.Gallery) { gallery = true; app.prefs.edit().putBoolean("gallery", true).apply() },
-                    MenuItem("选择备忘录", Ic.SelectCircle) { selecting = true },
-                    null,
-                    MenuItem("按编辑日期排序", checked = sort == SortOrder.MODIFIED) { sort = SortOrder.MODIFIED; app.prefs.edit().putInt("sort", 0).apply() },
-                    MenuItem("按创建日期排序", checked = sort == SortOrder.CREATED) { sort = SortOrder.CREATED; app.prefs.edit().putInt("sort", 1).apply() },
-                    MenuItem("按标题排序", checked = sort == SortOrder.TITLE) { sort = SortOrder.TITLE; app.prefs.edit().putInt("sort", 2).apply() },
-                ),
-            )
-        }
+        IosInlineMenu(
+            visible = topMenu,
+            alignment = Alignment.TopEnd,
+            transformOrigin = TransformOrigin(0.92f, 0f),
+            modifier = Modifier.statusBarsPadding().padding(top = 62.dp, end = 16.dp),
+            onDismiss = { topMenu = false },
+            items = if (trash) listOf(
+                MenuItem("选择备忘录", Ic.SelectCircle) { selecting = true },
+                MenuItem("全部删除", Ic.Trash, destructive = true) { confirm = Confirm.EmptyTrash },
+            ) else listOf(
+                if (gallery) MenuItem("以列表显示", Ic.ListIcon) { gallery = false; app.prefs.edit().putBoolean("gallery", false).apply() }
+                else MenuItem("以画廊显示", Ic.Gallery) { gallery = true; app.prefs.edit().putBoolean("gallery", true).apply() },
+                MenuItem("选择备忘录", Ic.SelectCircle) { selecting = true },
+                null,
+                MenuItem("按编辑日期排序", checked = sort == SortOrder.MODIFIED) { sort = SortOrder.MODIFIED; app.prefs.edit().putInt("sort", 0).apply() },
+                MenuItem("按创建日期排序", checked = sort == SortOrder.CREATED) { sort = SortOrder.CREATED; app.prefs.edit().putInt("sort", 1).apply() },
+                MenuItem("按标题排序", checked = sort == SortOrder.TITLE) { sort = SortOrder.TITLE; app.prefs.edit().putInt("sort", 2).apply() },
+            ),
+        )
         }
     }
     }
@@ -775,10 +774,11 @@ fun MoveSheet(currentFolder: Long?, onDismiss: () -> Unit, onPick: (Long) -> Uni
 suspend fun shareNote(context: Context, id: Long) {
     val rec = NotesApp.instance.repo.load(id) ?: return
     if (rec.locked && !PrivacyLock.unlocked) return
-    val text = DocSpannable.toShareText(DocCodec.decode(rec.body))
+    val doc = DocCodec.decode(rec.body)
     val send = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, text)
+        putExtra(Intent.EXTRA_TEXT, DocSpannable.toShareText(doc))
+        putExtra(Intent.EXTRA_HTML_TEXT, DocSpannable.toShareHtml(doc))
     }
     runCatching {
         context.startActivity(Intent.createChooser(send, "共享备忘录").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

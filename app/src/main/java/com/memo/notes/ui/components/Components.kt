@@ -597,21 +597,32 @@ private fun IosMenuCard(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     transformOrigin: TransformOrigin = TransformOrigin.Center,
+    visible: Boolean = true,
+    onExitFinished: (() -> Unit)? = null,
 ) {
     val c = LocalIos.current
     val lg = LiquidGlass.enabled
     val scaleXAnim = remember { Animatable(if (lg) 0.42f else 0.85f) }
     val scaleYAnim = remember { Animatable(if (lg) 0.30f else 0.85f) }
     val alphaAnim = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        if (lg) {
-            launch { scaleXAnim.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 460f)) }
-            launch { scaleYAnim.animateTo(1f, spring(dampingRatio = 0.64f, stiffness = 360f)) }
-            alphaAnim.animateTo(1f, tween(140))
+    LaunchedEffect(visible) {
+        if (visible) {
+            if (lg) {
+                launch { scaleXAnim.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 460f)) }
+                launch { scaleYAnim.animateTo(1f, spring(dampingRatio = 0.64f, stiffness = 360f)) }
+                alphaAnim.animateTo(1f, tween(140))
+            } else {
+                launch { scaleXAnim.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 700f)) }
+                launch { scaleYAnim.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 700f)) }
+                alphaAnim.animateTo(1f, tween(110))
+            }
         } else {
-            launch { scaleXAnim.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 700f)) }
-            launch { scaleYAnim.animateTo(1f, spring(dampingRatio = 0.75f, stiffness = 700f)) }
-            alphaAnim.animateTo(1f, tween(110))
+            val sxTarget = if (lg) 0.52f else 0.88f
+            val syTarget = if (lg) 0.38f else 0.88f
+            launch { scaleXAnim.animateTo(sxTarget, tween(150, easing = FastOutSlowInEasing)) }
+            launch { scaleYAnim.animateTo(syTarget, tween(150, easing = FastOutSlowInEasing)) }
+            alphaAnim.animateTo(0f, tween(135, easing = FastOutSlowInEasing))
+            onExitFinished?.invoke()
         }
     }
     Column(
@@ -631,7 +642,8 @@ private fun IosMenuCard(
                         frostStrength = 0.50f,
                         blurRadiusDp = 14.0f,
                         elevation = 20.dp,
-                        enableGelPull = false,
+                        swellPressScale = 1.018f,
+                        enableGelPull = true,
                         openFlash = true,
                     )
                 } else {
@@ -742,28 +754,37 @@ fun IosMenu(
 
 /**
  * 窗内浮层菜单：不新建 Android PopupWindow，避免在编辑态抢走 EditText 焦点或触发输入法反复显隐。
+ * 支持展开与收起双向液态绽放/回缩过渡。
  */
 @Composable
 fun BoxScope.IosInlineMenu(
+    visible: Boolean,
     alignment: Alignment,
     modifier: Modifier = Modifier,
     transformOrigin: TransformOrigin = TransformOrigin.Center,
     onDismiss: () -> Unit,
     items: List<MenuItem?>,
 ) {
+    var mounted by remember { mutableStateOf(visible) }
+    LaunchedEffect(visible) {
+        if (visible) mounted = true
+    }
+    if (!mounted) return
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+            .then(if (visible) Modifier.pointerInput(Unit) { detectTapGestures { onDismiss() } } else Modifier)
     ) {
         IosMenuCard(
             items = items,
             onDismiss = onDismiss,
             transformOrigin = transformOrigin,
+            visible = visible,
+            onExitFinished = { if (!visible) mounted = false },
             modifier = Modifier
                 .align(alignment)
                 .then(modifier)
-                .pointerInput(Unit) { detectTapGestures { } },
+                .then(if (visible) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier),
         )
     }
 }
@@ -879,24 +900,37 @@ private fun AlertCapsule(b: AlertButton, modifier: Modifier) {
         else -> c.label
     }
     val lg = LiquidGlass.enabled
-    Box(
-        modifier
-            .height(48.dp)
-            .pressScale(b.enabled, if (lg) 1.04f else 0.96f, onClick = b.onClick)
-            .clip(CircleShape)
-            .background(bg)
-            .then(
-                if (lg) {
-                    Modifier.border(
-                        0.8.dp,
-                        Color.White.copy(alpha = if (b.kind == AlertButton.Kind.Primary) 0.32f else if (c.dark) 0.14f else 0.60f),
-                        CircleShape,
-                    )
-                } else Modifier
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        T(b.text, size = 17.sp, weight = if (b.kind == AlertButton.Kind.Primary) FontWeight.SemiBold else FontWeight.Medium, color = fg)
+    if (lg) {
+        val primary = b.kind == AlertButton.Kind.Primary && b.enabled
+        Box(
+            modifier
+                .height(48.dp)
+                .liquidGlassSurface(
+                    shape = CircleShape,
+                    tintColor = if (primary) c.tint else null,
+                    frostStrength = 0.34f,
+                    blurRadiusDp = 3.0f,
+                    elevation = 6.dp,
+                    clickable = true,
+                    enabled = b.enabled,
+                    swellPressScale = 1.05f,
+                    onClick = b.onClick,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            T(b.text, size = 17.sp, weight = if (b.kind == AlertButton.Kind.Primary) FontWeight.SemiBold else FontWeight.Medium, color = fg)
+        }
+    } else {
+        Box(
+            modifier
+                .height(48.dp)
+                .pressScale(b.enabled, 0.96f, onClick = b.onClick)
+                .clip(CircleShape)
+                .background(bg),
+            contentAlignment = Alignment.Center,
+        ) {
+            T(b.text, size = 17.sp, weight = if (b.kind == AlertButton.Kind.Primary) FontWeight.SemiBold else FontWeight.Medium, color = fg)
+        }
     }
 }
 
@@ -974,7 +1008,8 @@ fun BottomSearchBar(
                     shape = CircleShape,
                     frostStrength = 0.36f,
                     blurRadiusDp = 5.0f,
-                    enableGelPull = false,
+                    swellPressScale = 1.025f,
+                    enableGelPull = true,
                 )
                 .clickable(remember { MutableInteractionSource() }, null) { fr.requestFocus() }
                 .padding(horizontal = 16.dp),
