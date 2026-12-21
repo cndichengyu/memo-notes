@@ -48,6 +48,7 @@ import com.memo.notes.sync.WebDavConfig
 import com.memo.notes.sync.WebDavException
 import com.memo.notes.sync.WebDavPreset
 import com.memo.notes.sync.WebDavSyncManager
+import com.memo.notes.sync.WebDavSyncMode
 import com.memo.notes.ui.theme.LocalIos
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -96,6 +97,7 @@ fun WebDavSheet(onDismiss: () -> Unit) {
     var enabled by remember { mutableStateOf(if (saved.isConfigured) saved.enabled else true) }
     var autoSync by remember { mutableStateOf(saved.autoSync) }
     var syncLocked by remember { mutableStateOf(saved.syncLockedNotes) }
+    var syncMode by remember { mutableStateOf(saved.mode) }
     var showPassword by remember { mutableStateOf(false) }
 
     var testing by remember { mutableStateOf(false) }
@@ -110,6 +112,7 @@ fun WebDavSheet(onDismiss: () -> Unit) {
         password = password,
         autoSync = autoSync,
         syncLockedNotes = syncLocked,
+        mode = syncMode,
     )
 
     fun runTest() {
@@ -193,9 +196,9 @@ fun WebDavSheet(onDismiss: () -> Unit) {
                                 } else {
                                     "正在通过 WebDAV 增量合并…"
                                 }
-                                is SyncState.Success -> "上次同步：${formatSyncTime(syncState.at)}"
+                                is SyncState.Success -> "${saved.mode.label} · 上次同步：${formatSyncTime(syncState.at)}"
                                 is SyncState.Error -> syncState.message
-                                SyncState.Idle -> if (WebDavSyncManager.lastSyncedAt > 0L) "上次同步：${formatSyncTime(WebDavSyncManager.lastSyncedAt)}" else "点击下方「保存并同步」开始首次同步"
+                                SyncState.Idle -> if (WebDavSyncManager.lastSyncedAt > 0L) "${saved.mode.label} · 上次同步：${formatSyncTime(WebDavSyncManager.lastSyncedAt)}" else "点击下方「保存并同步」开始首次同步"
                             }
                             T(title, size = 15.sp, weight = FontWeight.SemiBold, color = if (syncState is SyncState.Error) c.destructive else c.label)
                             Spacer(Modifier.height(2.dp))
@@ -216,6 +219,66 @@ fun WebDavSheet(onDismiss: () -> Unit) {
                         IosProgressBar(progress = syncState.progress, height = 6.dp)
                     }
                 }
+            }
+
+            // 同步格式切换（原生无损 vs 开放 Markdown 跨端互通）
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                T("同步格式", size = 13.sp, weight = FontWeight.Medium, color = c.secondary, modifier = Modifier.padding(start = 6.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    WebDavSyncMode.entries.forEach { mode ->
+                        val active = syncMode == mode
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (active) c.tint.copy(alpha = if (c.dark) 0.22f else 0.13f) else c.card)
+                                .border(
+                                    width = if (active) 1.2.dp else 0.5.dp,
+                                    color = if (active) c.tint else c.separator,
+                                    shape = RoundedCornerShape(16.dp),
+                                )
+                                .pressScale(scale = 0.97f) {
+                                    syncMode = mode
+                                    feedback = null
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                T(
+                                    mode.label,
+                                    size = 14.sp,
+                                    weight = FontWeight.SemiBold,
+                                    color = if (active) c.tint else c.label,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (active) {
+                                    Icon(Ic.Check, c.tint, 14.dp)
+                                }
+                            }
+                            Spacer(Modifier.height(3.dp))
+                            T(
+                                if (mode == WebDavSyncMode.NATIVE) "保留完整富文本与手绘" else "兼容 iPhone / Mac 跨端",
+                                size = 11.5.sp,
+                                color = c.secondary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                val dirPreview = remoteDir.trim().trim('/').ifBlank { WebDavConfig.DEFAULT_REMOTE_DIR }
+                T(
+                    if (syncMode == WebDavSyncMode.MARKDOWN) {
+                        "${syncMode.desc} 云端目录：/$dirPreview/文件夹/笔记.md 与 /$dirPreview/assets/。"
+                    } else {
+                        syncMode.desc
+                    },
+                    size = 12.sp,
+                    color = c.secondary,
+                    modifier = Modifier.padding(horizontal = 6.dp),
+                )
             }
 
             // 常用服务商预设
@@ -334,7 +397,12 @@ fun WebDavSheet(onDismiss: () -> Unit) {
                     ) {
                         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                             T("同步隐私笔记", size = 15.sp)
-                            T("默认关闭；关闭时隐私笔记仅留在本机", size = 12.sp, color = c.secondary)
+                            T(
+                                if (syncMode == WebDavSyncMode.MARKDOWN) "Markdown 模式以明文 .md 存储，建议保持关闭"
+                                else "默认关闭；关闭时隐私笔记仅留在本机",
+                                size = 12.sp,
+                                color = c.secondary,
+                            )
                         }
                         Spacer(Modifier.width(10.dp))
                         IosSwitch(checked = syncLocked, onCheckedChange = { syncLocked = it })

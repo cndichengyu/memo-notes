@@ -95,9 +95,11 @@
   - 支持按编辑日期、创建日期、标题排序；支持左滑快捷移动 / 删除、批量多选管理
   - 内置「最近删除」回收站，30 天后自动清理，并自动回收未引用的附件图片
   - 全文搜索实时高亮匹配关键词，支持将备忘录作为纯文本分享到其他应用
-- **WebDAV 双向云同步（可选）**
+- **WebDAV 双向云同步（可选 · 原生无损 / 开放 Markdown 双模式）**
   - 在「设置 → 云端同步 → WebDAV 同步」中按需配置，内置 **坚果云 / Nextcloud / Alist & NAS / 自定义** 快捷预设，支持实时测试连接与友好中文错误诊断
-  - 支持多设备双向增量同步文件夹、富文本正文、图片/手绘附件与删除状态，下载附件后自动重建缩略图；双端并发修改同一篇笔记时自动保留较新版本并另存「同步冲突副本」，防止丢稿
+  - **原生无损模式**：完整保留多级富文本、五色文字/高亮、手绘涂鸦、置顶与回收站状态，支持删除墓碑双向传播，适合安卓多设备同步与云盘备份
+  - **开放 Markdown 跨端互通模式**：按文件夹自动生成标准 `.md` 文件与 `assets/` 图片目录，实现标题、勾选清单、引用、高亮与 GFM 表格的双向转换，并兼容 Obsidian 双链图片 `![[...]]` 与 YAML Frontmatter；可直接在 **iPhone / iPad / Mac** 上配合 Obsidian（Remotely Save）、Taio、1Writer、Typora 或网盘客户端双向编辑同一套笔记，无需登录 Apple ID 零风控
+  - 支持基于 ETag 的增量快速跳过，外部删除同步过的 `.md` 默认安全移入「最近删除」（30 天可恢复）；双端并发修改同一篇笔记时自动保留较新版本并另存「同步冲突副本」，绝不静默丢稿
   - 凭据密码采用 Android Keystore（AES-256-GCM）本地加密存储；开启后支持首页一键同步、启动与编辑保存后自动增量同步，并在首页、设置页与 WebDAV 面板同步展示实时进度条与百分比；隐私笔记默认不上传（可按需开启）
 - **隐私笔记与本地保护**
   - 未开启隐私笔记保护时首页自动隐藏入口，保持列表纯粹；在「设置 → 隐私笔记」启用或将任意备忘录移入隐私笔记后自动显现，并支持验证身份后随时关闭并重新隐藏
@@ -128,7 +130,7 @@
 | 富文本引擎 | 原生 `EditText` + 自定义 Span（`RichEditText` / `ParaSpan` / `RichCharSpan` / 图片与表格 `ReplacementSpan`），兼顾长文输入性能与精细排版 |
 | 文档序列化 | 轻量二进制编码 `DocCodec`，直接读写文本、段落属性、字符样式区间与附件偏移 |
 | 本地存储 | Android 原生 `SQLiteOpenHelper`（开启 WAL 模式）+ 协程 Flow 响应式查询，支持跨设备 `sync_id` 与删除墓碑 |
-| 云端同步 | 基于 OkHttp 自研 RFC 4918 WebDAV 客户端与双向增量合并引擎，实时进度回传，Android Keystore AES-256-GCM 加密本地凭据 |
+| 云端同步 | 基于 OkHttp 自研 RFC 4918 WebDAV 客户端，提供原生无损与开放 Markdown 双模式双向增量合并引擎，实时进度回传，Android Keystore AES-256-GCM 加密本地凭据 |
 | 应用内更新 | 对接 GitHub Releases API 检查版本与更新日志，流式进度下载与 SHA-256 校验，通过 `FileProvider` 拉起系统安装器 |
 | 视觉质感 | 可选开启 Liquid Glass 液态玻璃引擎：Android 13+ 采用硬件高斯模糊 `RenderEffect` 串联 AGSL 实时折射着色器 + 果冻弹簧与光波物理 |
 | 表情字体构建 | `tools/emoji/` 提供基于 `fonttools`、`pillow`、`resvg-py`、`uharfbuzz`、`pngquant` 的完整构建与塑形验证脚本 |
@@ -141,11 +143,11 @@ app/src/main/
 │   ├── emoji/          # MemoEmoji.ttf（Fluent Color 矢量渲染位图字体）及 MIT 许可
 │   └── fonts/          # HarmonyOS Sans SC、Inter 字体文件及对应许可
 └── java/com/memo/notes/
-    ├── doc/            # 文档模型（NoteDoc）、二进制编解码（DocCodec）与富文本分享解析（RichTextImporter）
+    ├── doc/            # 文档模型（NoteDoc）、二进制编解码（DocCodec）、双向 Markdown 编解码（MarkdownCodec）与富文本分享解析（RichTextImporter）
     ├── data/           # SQLite 数据库、Repository、图片附件存储与清理
     ├── editor/         # RichEditText、Span 绘制、字体回退（AppFonts）、图片缓存
     ├── security/       # 隐私笔记本地密码哈希、生物识别解锁与防截屏控制
-    ├── sync/           # WebDAV 客户端、Keystore 凭据加密与双向冲突合并同步引擎
+    ├── sync/           # WebDAV 客户端、Keystore 凭据加密、原生与开放 Markdown 双向同步引擎
     ├── update/         # 应用内版本检查、流式下载校验与系统安装器引导
     └── ui/
         ├── Haptics.kt  # 线性马达清脆触感原语封装

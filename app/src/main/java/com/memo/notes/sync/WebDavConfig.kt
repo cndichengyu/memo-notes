@@ -11,6 +11,32 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** WebDAV 云端同步格式 */
+enum class WebDavSyncMode(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+    val desc: String,
+) {
+    NATIVE(
+        id = "native",
+        label = "原生无损",
+        shortLabel = "原生",
+        desc = "保留完整富文本、颜色、手绘与置顶状态，适合安卓多设备同步与云盘备份。",
+    ),
+    MARKDOWN(
+        id = "markdown",
+        label = "开放 Markdown",
+        shortLabel = "Markdown",
+        desc = "按文件夹生成标准 .md 文件与 assets/ 图片目录，可与 iPhone / Mac（Obsidian、Taio、1Writer、Typora 等）跨端双向互通。",
+    ),
+    ;
+
+    companion object {
+        fun fromId(id: String?): WebDavSyncMode = entries.firstOrNull { it.id == id } ?: NATIVE
+    }
+}
+
 /** 常见 WebDAV 服务商快捷预设 */
 enum class WebDavPreset(
     val label: String,
@@ -47,6 +73,7 @@ data class WebDavConfig(
     val password: String = "",
     val autoSync: Boolean = true,
     val syncLockedNotes: Boolean = false,
+    val mode: WebDavSyncMode = WebDavSyncMode.NATIVE,
 ) {
     val isConfigured: Boolean
         get() = serverUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
@@ -114,6 +141,7 @@ internal object WebDavPrefs {
     private const val KEY_PASS_FALLBACK = "password_fb"
     private const val KEY_AUTO = "auto_sync"
     private const val KEY_SYNC_LOCKED = "sync_locked"
+    private const val KEY_MODE = "sync_mode"
     private const val KEY_LAST_SYNC = "last_sync_at"
     private const val KEY_LAST_SUMMARY = "last_sync_summary"
     private const val KEYSTORE_ALIAS = "memo_webdav_cred_v1"
@@ -137,6 +165,7 @@ internal object WebDavPrefs {
             password = pass,
             autoSync = p.getBoolean(KEY_AUTO, true),
             syncLockedNotes = p.getBoolean(KEY_SYNC_LOCKED, false),
+            mode = WebDavSyncMode.fromId(p.getString(KEY_MODE, null)),
         )
     }
 
@@ -148,6 +177,7 @@ internal object WebDavPrefs {
             .putString(KEY_USER, cfg.username.trim())
             .putBoolean(KEY_AUTO, cfg.autoSync)
             .putBoolean(KEY_SYNC_LOCKED, cfg.syncLockedNotes)
+            .putString(KEY_MODE, cfg.mode.id)
         if (cfg.password.isEmpty()) {
             ed.remove(KEY_PASS_ENC).remove(KEY_PASS_IV).remove(KEY_PASS_FALLBACK)
         } else {

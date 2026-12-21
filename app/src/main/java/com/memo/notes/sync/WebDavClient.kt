@@ -14,11 +14,23 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLDecoder
 import java.net.UnknownHostException
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 
 class WebDavException(val code: Int, val userMessage: String, cause: Throwable? = null) :
     IOException(userMessage, cause)
+
+/** PROPFIND Depth:1 返回的远端目录项元数据 */
+data class WebDavEntry(
+    val name: String,
+    val isDir: Boolean,
+    val size: Long,
+    val etag: String?,
+    val lastModified: Long,
+)
 
 /**
  * 标准 RFC 4918 WebDAV 客户端（基于 OkHttp），兼容坚果云、Nextcloud、OwnCloud、Alist、群晖、飞牛等服务。
@@ -30,7 +42,7 @@ class WebDavClient(private val config: WebDavConfig) {
     private fun req(url: String): Request.Builder = Request.Builder()
         .url(url)
         .header("Authorization", authHeader)
-        .header("User-Agent", "MemoNotes-Android/1.5")
+        .header("User-Agent", "MemoNotes-Android/1.6")
 
     private inline fun <T> execute(request: Request, handle: (Int, okhttp3.Response) -> T): T {
         val resp = try {
@@ -88,11 +100,15 @@ class WebDavClient(private val config: WebDavConfig) {
                 if (code !in 200..299 && code != 207) throw httpError(code)
             }
         }
-        ensureSyncLayout()
+        if (config.mode == WebDavSyncMode.MARKDOWN) {
+            ensureMarkdownLayout()
+        } else {
+            ensureSyncLayout()
+        }
     }
 
-    /** 逐级确保 `<remoteDir>/`、`<remoteDir>/notes/`、`<remoteDir>/attachments/` 存在 */
-    fun ensureSyncLayout() {
+    /** 逐级确保 `<remoteDir>/` 存在 */
+    fun ensureRootDir() {
         val base = config.normalizedBaseUrl()
         if (base.isEmpty()) throw WebDavException(0, "请先填写服务器地址")
         var current = base
@@ -100,8 +116,36 @@ class WebDavClient(private val config: WebDavConfig) {
             current += WebDavConfig.encodePathSegment(seg) + "/"
             mkcolIfMissing(current)
         }
+    }
+
+    /** 逐级确保 `<remoteDir>/`、`<remoteDir>/notes/`、`<remoteDir>/attachments/` 存在（原生无损模式） */
+    fun ensureSyncLayout() {
+        ensureRootDir()
         mkcolIfMissing(config.childUrl("notes", trailingSlash = true))
         mkcolIfMissing(config.childUrl("attachments", trailingSlash = true))
+    }
+
+    /** 逐级确保 `<remoteDir>/` 与 `<remoteDir>/assets/` 存在（开放 Markdown 互通模式） */
+    fun ensureMarkdownLayout() {
+        ensureRootDir()
+        mkcolIfMissing(config.childUrl("assets", trailingSlash = true))
+    }
+
+    /** 逐级确保 `<remoteDir>/<relativeDir>/` 存在，并借助缓存避免重复 MKCOL */
+    fun ensureRelativeDir(relativeDir: String, ensuredCache: MutableSet<String>) {
+        val segments = relativeDir.split('/').filter { it.isNotEmpty() && it != "." && it != ".." }
+        if (segments.isEmpty()) return
+        val built = StringBuilder()
+        var current = config.rootCollectionUrl()
+        for (seg in segments) {
+            if (built.isNotEmpty()) built.append('/')
+            built.append(seg)
+            val key = built.toString()
+            current += WebDavConfig.encodePathSegment(seg) + "/"
+            if (ensuredCache.add(key)) {
+                mkcolIfMissing(current)
+            }
+        }
     }
 
     private fun mkcolIfMissing(dirUrl: String) {
@@ -140,14 +184,20 @@ class WebDavClient(private val config: WebDavConfig) {
         }
     }
 
-    /** 上传或覆盖远端文件 */
-    fun putBytes(url: String, bytes: ByteArray, contentType: String = "application/octet-stream") {
+    /** 上传或覆盖远端文件，返回服务器响应中的 ETag（若有） */
+    fun putBytesWithEtag(url: String, bytes: ByteArray, contentType: String = "application/octet-stream"): String? {
         val request = req(url)
             .put(bytes.toRequestBody(contentType.toMediaType()))
             .build()
-        execute(request) { code, _ ->
+        return execute(request) { code, resp ->
             if (code !in 200..299) throw httpError(code)
+            normalizeEtag(resp.header("ETag"))
         }
+    }
+
+    /** 上传或覆盖远端文件 */
+    fun putBytes(url: String, bytes: ByteArray, contentType: String = "application/octet-stream") {
+        putBytesWithEtag(url, bytes, contentType)
     }
 
     /** 删除远端文件（404 视为已删除） */
@@ -177,50 +227,132 @@ class WebDavClient(private val config: WebDavConfig) {
         }
     }
 
-    /** 列出远端目录下的直接子文件名（单次 PROPFIND Depth:1，避免逐张附件发 HEAD） */
-    fun listFileNames(dirUrl: String): Set<String>? {
+    /** 列出远端目录下的直接子项（包含目录与文件的大小、ETag、最后修改时间） */
+    fun listEntries(dirUrl: String): List<WebDavEntry>? {
         val request = req(dirUrl)
-            .method("PROPFIND", PROPFIND_MINIMAL.toRequestBody(XML_MEDIA))
+            .method("PROPFIND", PROPFIND_ENTRIES.toRequestBody(XML_MEDIA))
             .header("Depth", "1")
             .build()
         return execute(request) { code, resp ->
             when (code) {
                 207, 200 -> {
                     val xml = resp.body?.string().orEmpty()
-                    parsePropfindChildNames(dirUrl, xml)
+                    parsePropfindEntries(dirUrl, xml)
                 }
-                404 -> emptySet()
+                404 -> emptyList()
                 401, 403 -> throw httpError(code)
                 else -> null
             }
         }
     }
 
-    private fun parsePropfindChildNames(dirUrl: String, xml: String): Set<String> {
-        val out = HashSet<String>()
-        val basePath = runCatching { URI(dirUrl).rawPath.trimEnd('/') }.getOrDefault("")
+    /** 列出远端目录下的直接子文件名（单次 PROPFIND Depth:1，避免逐张附件发 HEAD） */
+    fun listFileNames(dirUrl: String): Set<String>? {
+        val entries = listEntries(dirUrl) ?: return null
+        return entries.filterNot { it.isDir }.mapTo(HashSet()) { it.name }
+    }
+
+    private fun parsePropfindEntries(dirUrl: String, xml: String): List<WebDavEntry> {
+        val out = ArrayList<WebDavEntry>()
+        val basePathDecoded = decodeNormalizedPath(extractPath(dirUrl))
         runCatching {
             val parser = Xml.newPullParser()
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true)
             parser.setInput(StringReader(xml))
             var event = parser.eventType
+
+            var inResponse = false
+            var inPropstat = false
+            var inResourceType = false
+
+            var respHref: String? = null
+            var respIsDir = false
+            var respSize = -1L
+            var respEtag: String? = null
+            var respMtime = 0L
+
+            var psStatus = ""
+            var psIsDir = false
+            var psSize = -1L
+            var psEtag: String? = null
+            var psMtime = 0L
+
             while (event != XmlPullParser.END_DOCUMENT) {
-                if (event == XmlPullParser.START_TAG && parser.name.equals("href", ignoreCase = true)) {
-                    val rawHref = parser.nextText().trim()
-                    val hrefPath = runCatching {
-                        if (rawHref.startsWith("http://", true) || rawHref.startsWith("https://", true)) {
-                            URI(rawHref).rawPath
-                        } else {
-                            rawHref
+                when (event) {
+                    XmlPullParser.START_TAG -> {
+                        val tag = parser.name.lowercase(Locale.US)
+                        when {
+                            tag == "response" -> {
+                                inResponse = true
+                                respHref = null
+                                respIsDir = false
+                                respSize = -1L
+                                respEtag = null
+                                respMtime = 0L
+                            }
+                            inResponse && tag == "href" -> {
+                                respHref = parser.nextText().trim()
+                            }
+                            inResponse && tag == "propstat" -> {
+                                inPropstat = true
+                                psStatus = ""
+                                psIsDir = false
+                                psSize = -1L
+                                psEtag = null
+                                psMtime = 0L
+                            }
+                            inPropstat && tag == "resourcetype" -> {
+                                inResourceType = true
+                            }
+                            inResourceType && tag == "collection" -> {
+                                psIsDir = true
+                            }
+                            inPropstat && tag == "getcontentlength" -> {
+                                psSize = parser.nextText().trim().toLongOrNull() ?: -1L
+                            }
+                            inPropstat && tag == "getetag" -> {
+                                psEtag = normalizeEtag(parser.nextText())
+                            }
+                            inPropstat && tag == "getlastmodified" -> {
+                                psMtime = parseHttpDate(parser.nextText())
+                            }
+                            inPropstat && tag == "status" -> {
+                                psStatus = parser.nextText().trim()
+                            }
                         }
-                    }.getOrDefault(rawHref).trimEnd('/')
-                    if (hrefPath.isNotEmpty() && hrefPath != basePath && !rawHref.endsWith("/")) {
-                        val lastSeg = hrefPath.substringAfterLast('/')
-                        if (lastSeg.isNotEmpty()) {
-                            val decoded = runCatching {
-                                URLDecoder.decode(lastSeg, Charsets.UTF_8.name())
-                            }.getOrDefault(lastSeg)
-                            out += decoded
+                    }
+                    XmlPullParser.END_TAG -> {
+                        val tag = parser.name.lowercase(Locale.US)
+                        when {
+                            tag == "resourcetype" -> inResourceType = false
+                            tag == "propstat" && inPropstat -> {
+                                inPropstat = false
+                                if (psStatus.isEmpty() || psStatus.contains(" 200 ")) {
+                                    if (psIsDir) respIsDir = true
+                                    if (psSize >= 0L) respSize = psSize
+                                    if (psEtag != null) respEtag = psEtag
+                                    if (psMtime > 0L) respMtime = psMtime
+                                }
+                            }
+                            tag == "response" && inResponse -> {
+                                inResponse = false
+                                val rawHref = respHref.orEmpty()
+                                if (rawHref.isNotEmpty()) {
+                                    val hrefPathDecoded = decodeNormalizedPath(extractPath(rawHref))
+                                    if (hrefPathDecoded.isNotEmpty() && hrefPathDecoded != basePathDecoded) {
+                                        val name = hrefPathDecoded.substringAfterLast('/')
+                                        if (name.isNotEmpty()) {
+                                            out += WebDavEntry(
+                                                name = name,
+                                                isDir = respIsDir || rawHref.endsWith("/"),
+                                                size = respSize,
+                                                etag = respEtag,
+                                                lastModified = respMtime,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -230,11 +362,59 @@ class WebDavClient(private val config: WebDavConfig) {
         return out
     }
 
+    private fun extractPath(rawUrlOrPath: String): String = runCatching {
+        if (rawUrlOrPath.startsWith("http://", true) || rawUrlOrPath.startsWith("https://", true)) {
+            URI(rawUrlOrPath).rawPath
+        } else {
+            rawUrlOrPath.substringBefore('?')
+        }
+    }.getOrDefault(rawUrlOrPath)
+
+    private fun decodeNormalizedPath(rawPath: String): String {
+        val trimmed = rawPath.trim().trimEnd('/')
+        if (trimmed.isEmpty()) return ""
+        return trimmed.split('/').joinToString("/") { seg ->
+            if (seg.isEmpty()) "" else runCatching {
+                URLDecoder.decode(seg.replace("+", "%2B"), Charsets.UTF_8.name())
+            }.getOrDefault(seg)
+        }
+    }
+
+    private fun normalizeEtag(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val cleaned = raw.trim().removePrefix("W/").removePrefix("w/").trim().trim('"')
+        return cleaned.ifEmpty { null }
+    }
+
+    private fun parseHttpDate(raw: String?): Long {
+        if (raw.isNullOrBlank()) return 0L
+        val text = raw.trim()
+        val formats = arrayOf(
+            "EEE, dd MMM yyyy HH:mm:ss zzz",
+            "EEE, dd-MMM-yy HH:mm:ss zzz",
+            "EEE MMM d HH:mm:ss yyyy",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+        )
+        for (pattern in formats) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("GMT")
+                }.parse(text)?.time
+            }.getOrNull()
+            if (parsed != null && parsed > 0L) return parsed
+        }
+        return 0L
+    }
+
     companion object {
         private val XML_MEDIA = "application/xml; charset=utf-8".toMediaType()
         private val EMPTY_BODY = ByteArray(0).toRequestBody(null)
         private const val PROPFIND_MINIMAL =
             """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"""
+        private const val PROPFIND_ENTRIES =
+            """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getetag/><d:getlastmodified/></d:prop></d:propfind>"""
 
         private val sharedHttp: OkHttpClient by lazy {
             OkHttpClient.Builder()

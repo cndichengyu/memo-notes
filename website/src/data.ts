@@ -29,8 +29,8 @@ export const REPO_URL = 'https://github.com/cndichengyu/memo-notes'
 export const RELEASES_URL = `${REPO_URL}/releases`
 export const ISSUES_URL = `${REPO_URL}/issues`
 export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`
-export const DEFAULT_VERSION = 'v1.5.0'
-export const DEFAULT_APK_NAME = 'memo-notes-v1.5.0.apk'
+export const DEFAULT_VERSION = 'v1.6.0'
+export const DEFAULT_APK_NAME = 'memo-notes-v1.6.0.apk'
 export const DEFAULT_APK_URL = `${REPO_URL}/releases/download/${DEFAULT_VERSION}/${DEFAULT_APK_NAME}`
 export const DEFAULT_APK_SIZE = '29.1 MB'
 
@@ -131,7 +131,12 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     value: 'privacy',
     title: '应用会上传我的备忘录吗？支持多设备同步和版本更新吗？',
-    content: '应用默认完全离线运行，没有官方服务器、账号登录、广告或统计追踪。如需多设备同步，可在设置中配置自己的 WebDAV 网盘（支持坚果云、Nextcloud、Alist 与家庭 NAS），并实时查看同步进度；设置中还支持手动或按需开启应用内检查更新，一键查看更新日志并下载安装。隐私笔记默认仅留在本机，未开启时首页自动隐藏。',
+    content: '应用默认完全离线运行，没有官方服务器、账号登录、广告或统计追踪。如需多设备同步，可在设置中配置自己的 WebDAV 网盘（支持坚果云、Nextcloud、Alist 与家庭 NAS），自由选择「原生无损」或「开放 Markdown」同步格式并实时查看同步进度；设置中还支持手动或按需开启应用内检查更新，一键查看更新日志并下载安装。隐私笔记默认仅留在本机，未开启时首页自动隐藏。',
+  },
+  {
+    value: 'apple',
+    title: '可以和 iPhone、iPad 或 Mac 跨端同步笔记吗？',
+    content: '可以。在 WebDAV 设置中切换为「开放 Markdown」格式后，应用会按你的文件夹结构生成标准的 Markdown 笔记和图片目录。你在 iPhone、iPad 或 Mac 上用 Obsidian、Taio、1Writer、Typora 等工具连接同一个坚果云或网盘目录，即可双向同步文字、清单、表格与图片，无需提供 Apple ID 密码，安全稳妥。',
   },
   {
     value: 'fonts',

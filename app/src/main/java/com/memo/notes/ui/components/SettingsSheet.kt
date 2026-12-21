@@ -33,6 +33,7 @@ import com.memo.notes.editor.AppFonts
 import com.memo.notes.security.PrivacyLock
 import com.memo.notes.sync.SyncState
 import com.memo.notes.sync.WebDavSyncManager
+import com.memo.notes.sync.WebDavSyncMode
 import com.memo.notes.ui.theme.LocalIos
 import com.memo.notes.update.AppUpdateManager
 import com.memo.notes.update.UpdateState
@@ -145,6 +146,15 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                                         weight = FontWeight.SemiBold,
                                         color = c.tint,
                                     )
+                                } else if (davCfg.isConfigured && davCfg.mode == WebDavSyncMode.MARKDOWN) {
+                                    Box(
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(c.tint.copy(alpha = 0.14f))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    ) {
+                                        T("Markdown", size = 10.5.sp, weight = FontWeight.SemiBold, color = c.tint)
+                                    }
                                 }
                             }
                             val subtitle = when {

@@ -353,7 +353,7 @@ onUnmounted(() => {
             </h1>
 
             <p class="hero-desc">
-              <strong>备忘录（Memo Notes）</strong> 是一款参考 iOS 视觉层次与交互细节打造的安卓原生富文本备忘录。支持多级排版、勾选清单、内嵌表格、手绘涂鸦、隐私笔记锁、<strong>WebDAV 双向云同步</strong>、可选 <strong>Liquid Glass 液态玻璃</strong>质感与高清渐变表情，默认本地离线，无广告无追踪。
+              <strong>备忘录（Memo Notes）</strong> 是一款参考 iOS 视觉层次与交互细节打造的安卓原生富文本备忘录。支持多级排版、勾选清单、内嵌表格、手绘涂鸦、隐私笔记锁、<strong>WebDAV 原生与开放 Markdown 双模式同步</strong>（可与 iPhone / Mac 跨端互通）、可选 <strong>Liquid Glass 液态玻璃</strong>质感与高清渐变表情，默认本地离线，无广告无追踪。
             </p>
 
             <div class="hero-cta">
@@ -517,7 +517,7 @@ onUnmounted(() => {
                   </div>
                   <h3>WebDAV 云同步 + 隐私笔记锁</h3>
                   <p>
-                    默认纯本地离线，也可一键接入<strong>坚果云、Nextcloud、Alist 与家庭 NAS</strong>实现多设备双向增量同步，实时呈现同步进度条。隐私笔记支持清脆触感的指纹、人脸或独立密码解锁，默认仅留本机，未开启时首页自动隐藏。
+                    默认纯本地离线，也可接入<strong>坚果云、Nextcloud、Alist 与家庭 NAS</strong>双向同步，支持<strong>原生无损</strong>与<strong>开放 Markdown 跨端互通</strong>（可与 iPhone / Mac 双向编辑），并实时显示同步进度。隐私笔记支持清脆触感的指纹、人脸或独立密码解锁，默认仅留本机，未开启时首页自动隐藏。
                   </p>
                 </div>
               </GlassCard>

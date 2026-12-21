@@ -88,11 +88,15 @@ object WebDavSyncManager {
 
     fun saveConfig(context: Context, next: WebDavConfig) {
         val ctx = context.applicationContext
+        val prev = config
         val clean = next.copy(
             serverUrl = next.serverUrl.trim(),
             remoteDir = next.remoteDir.trim().ifBlank { WebDavConfig.DEFAULT_REMOTE_DIR },
             username = next.username.trim(),
         )
+        if (prev.mode != clean.mode || prev.rootCollectionUrl() != clean.rootCollectionUrl()) {
+            MarkdownWebDavSync.clearBaseline(ctx)
+        }
         config = clean
         WebDavPrefs.save(ctx, clean)
         if (!clean.isActive) {
@@ -105,6 +109,7 @@ object WebDavSyncManager {
         debounceJob?.cancel()
         pendingResync = false
         WebDavPrefs.clear(context)
+        MarkdownWebDavSync.clearBaseline(context)
         config = WebDavConfig()
         lastSyncedAt = 0L
         lastSummary = ""
@@ -123,7 +128,8 @@ object WebDavSyncManager {
             if (clean.username.isBlank()) throw WebDavException(0, "请填写账号")
             if (clean.password.isBlank()) throw WebDavException(0, "请填写密码或应用密码")
             WebDavClient(clean).testConnection()
-            "连接成功，同步目录「${clean.remoteDirSegments().joinToString("/").ifEmpty { "/" }}」已就绪"
+            val dirLabel = clean.remoteDirSegments().joinToString("/").ifEmpty { "/" }
+            "连接成功（${clean.mode.label}），同步目录「$dirLabel」已就绪"
         }
     }
 
@@ -255,6 +261,11 @@ object WebDavSyncManager {
 
     private suspend fun performTwoWaySync(app: NotesApp, cfg: WebDavConfig, silent: Boolean): String {
         val client = WebDavClient(cfg)
+        if (cfg.mode == WebDavSyncMode.MARKDOWN) {
+            return MarkdownWebDavSync.sync(app, cfg, client, silent) { nextState ->
+                state = nextState
+            }
+        }
         val repo = app.repo
         val attachments = app.attachments
         val prevSyncAt = lastSyncedAt
@@ -773,7 +784,7 @@ object WebDavSyncManager {
     }
 
     /** 给冲突副本首行标题追加「（同步冲突副本）」并平移后续富文本区间与附件偏移，保证排版零错位 */
-    private fun markConflictCopyBody(rawBody: ByteArray): ByteArray {
+    internal fun markConflictCopyBody(rawBody: ByteArray): ByteArray {
         val doc = DocCodec.decode(rawBody)
         val suffix = "（同步冲突副本）"
         val firstNl = doc.text.indexOf('\n')
@@ -902,7 +913,7 @@ object WebDavSyncManager {
         return root.toString().toByteArray(Charsets.UTF_8)
     }
 
-    private fun sha256Hex(bytes: ByteArray): String {
+    internal fun sha256Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         val hex = CharArray(digest.size * 2)
         val chars = "0123456789abcdef"
