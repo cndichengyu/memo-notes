@@ -205,3 +205,15 @@ source tools/env.sh
   - **Inter** — 遵循 [SIL Open Font License 1.1](app/src/main/assets/fonts/LICENSE-Inter.txt)
   - **Fluent Emoji Color** — 基于 [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji)，遵循 [MIT License](app/src/main/assets/emoji/LICENSE-fluentui-emoji.txt)
   - **Liquid Glass 光学与物理参数** — 参照 [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass)（MIT License）移植并面向 Android 原生渲染管线适配
+
+---
+
+## Star History
+
+<a href="https://www.star-history.com/?repos=cndichengyu%2Fmemo-notes&type=date&legend=top-left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=cndichengyu/memo-notes&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=cndichengyu/memo-notes&type=date&legend=top-left" />
+    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=cndichengyu/memo-notes&type=date&legend=top-left" />
+  </picture>
+</a>
