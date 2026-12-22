@@ -28,7 +28,13 @@
 
 ## 下载安装
 
-前往 [**Releases 页面**](https://github.com/cndichengyu/memo-notes/releases/latest) 下载最新的 APK 安装包直接安装即可。
+官网与应用内更新均内置**国内多节点自动测速 + 4 线程分片高速下载**，国内用户推荐优先使用下方高速加速线路（或前往 [官网](https://cndichengyu.github.io/memo-notes/) 自动测速下载）：
+
+- **[国内高速线路 1（推荐）](https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk)**
+- **[国内高速线路 2](https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk)**
+- **[国内高速线路 3](https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk)**
+- **[国内高速线路 4](https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk)**
+- **[GitHub 官方直链 (memo-notes-v1.6.0.apk)](https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk)** · [查看全部 Releases 版本](https://github.com/cndichengyu/memo-notes/releases/latest)
 
 - **系统要求**：Android 8.0（API 26）及以上
 - **字体与表情**：内置字体与 Fluent 渐变表情依赖 Android 10（API 29）的自定义字体回退接口，应用内支持随时切换为系统自带字体或系统自带表情；Android 8 / 9 设备自动使用系统默认样式
@@ -107,9 +113,10 @@
   - 专为线性马达调校清脆短促触感（优先调用 Android 11+ `PRIMITIVE_CLICK` 硬件原语与 `USAGE_HARDWARE_FEEDBACK` 通道），解锁成功、验证失败与手动锁定反馈干脆利落不拖尾
   - 与普通文件夹和全局搜索彻底隔离，回收站中自动隐藏锁定笔记的标题、预览与缩略图
   - 查看已解锁隐私笔记时自动开启防截屏（`FLAG_SECURE`），支持一键立即锁定，切入后台自动重新上锁
-- **应用内检查更新与下载安装**
-  - 在「设置 → 应用更新」中可随时手动检查 GitHub Releases 最新版本，或按需开启「启动时自动检查更新」（默认关闭，零后台联网）
-  - 支持展示整理后的版本更新日志、流式进度条与实时网速下载 APK、下载期间随时取消与浏览器兜底打开；下载完成后自动进行 SHA-256 完整性校验并引导系统安装器一键升级，升级后自动清理旧缓存包
+- **应用内高速检查更新与一键升级**
+  - 在「设置 → 应用更新」中可随时手动检查最新版本，或按需开启「启动时自动检查更新」（默认关闭，零后台联网）；支持官网 `version.json`、jsDelivr CDN 与 GitHub Releases 多源检测，国内访问顺畅不限流
+  - 内置国内多节点并发测速选优与 **4 线程 HTTP Range 分片并发高速下载**，实时展示当前加速线路、下载进度条与网速，节点异常时自动无感降级或切换备用线路
+  - 下载完成后自动执行 PK 魔数 + 精确字节数 + SHA-256 完整性校验并引导系统安装器一键升级，升级后自动清理旧缓存包
 - **Liquid Glass 液态玻璃质感（设置中一键开关）**
   - 参照苹果 iOS 26 与 `bilalgursen/liquid-glass` 光学与弹簧物理常数原生实现：Android 13+ 采用系统硬件高斯模糊 + AGSL 实时光学折射着色器，支持边缘向内弯曲、RGB 棱镜色散、菲涅耳反光与 1.25dp 左上/右下高光棱线
   - 完整复现果冻按压膨胀与水滴异相回弹、按住微拖橡皮筋拉伸（体积守恒）、随指尖滑动的内部光斑、胶囊组整体联动、按钮锚点液态菜单绽放、悬浮编辑工具栏、搜索栏、弹窗按钮以及可横向拖动的透明玻璃开关，全应用玻璃控件跟手手感完全统一
@@ -131,7 +138,7 @@
 | 文档序列化 | 轻量二进制编码 `DocCodec`，直接读写文本、段落属性、字符样式区间与附件偏移 |
 | 本地存储 | Android 原生 `SQLiteOpenHelper`（开启 WAL 模式）+ 协程 Flow 响应式查询，支持跨设备 `sync_id` 与删除墓碑 |
 | 云端同步 | 基于 OkHttp 自研 RFC 4918 WebDAV 客户端，提供原生无损与开放 Markdown 双模式双向增量合并引擎，实时进度回传，Android Keystore AES-256-GCM 加密本地凭据 |
-| 应用内更新 | 对接 GitHub Releases API 检查版本与更新日志，流式进度下载与 SHA-256 校验，通过 `FileProvider` 拉起系统安装器 |
+| 应用内更新 | 官网 `version.json` / jsDelivr CDN / GitHub Releases 多源检测，国内节点并发测速选优 + 4 线程 HTTP Range 分片并发下载、SHA-256 校验与 `FileProvider` 系统安装器引导 |
 | 视觉质感 | 可选开启 Liquid Glass 液态玻璃引擎：Android 13+ 采用硬件高斯模糊 `RenderEffect` 串联 AGSL 实时折射着色器 + 果冻弹簧与光波物理 |
 | 表情字体构建 | `tools/emoji/` 提供基于 `fonttools`、`pillow`、`resvg-py`、`uharfbuzz`、`pngquant` 的完整构建与塑形验证脚本 |
 
@@ -217,3 +224,7 @@ source tools/env.sh
     <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=cndichengyu/memo-notes&type=date&legend=top-left" />
   </picture>
 </a>
+
+---
+
+同系列作品：[地图 · Atlas Maps](https://cndichengyu.github.io/atlas-maps/) · [图书 · Folio Books](https://cndichengyu.github.io/folio-books/) · [输入法 · iOS Keyboard](https://cndichengyu.github.io/ios-keyboard/) · [天气 · Atmos Weather](https://cndichengyu.github.io/atmos-weather/)

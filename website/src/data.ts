@@ -25,6 +25,20 @@ export interface FaqItem {
   content: string
 }
 
+export interface DownloadMirror {
+  id: string
+  name: string
+  prefix: string
+  ping?: string
+  defaultBadge: string
+}
+
+export interface SeriesApp {
+  name: string
+  enName: string
+  url: string
+}
+
 export const REPO_URL = 'https://github.com/cndichengyu/memo-notes'
 export const RELEASES_URL = `${REPO_URL}/releases`
 export const ISSUES_URL = `${REPO_URL}/issues`
@@ -33,6 +47,21 @@ export const DEFAULT_VERSION = 'v1.6.0'
 export const DEFAULT_APK_NAME = 'memo-notes-v1.6.0.apk'
 export const DEFAULT_APK_URL = `${REPO_URL}/releases/download/${DEFAULT_VERSION}/${DEFAULT_APK_NAME}`
 export const DEFAULT_APK_SIZE = '29.1 MB'
+
+export const DOWNLOAD_MIRRORS: readonly DownloadMirror[] = [
+  { id: 'gh-proxy-org', name: '高速线路 1', prefix: 'https://gh-proxy.org/', ping: 'https://gh-proxy.org/', defaultBadge: '测速中' },
+  { id: 'gh-proxy-com', name: '高速线路 2', prefix: 'https://gh-proxy.com/', ping: 'https://gh-proxy.com/', defaultBadge: '测速中' },
+  { id: 'hk-gh-proxy', name: '高速线路 3', prefix: 'https://hk.gh-proxy.org/', ping: 'https://hk.gh-proxy.org/', defaultBadge: '测速中' },
+  { id: 'gh-ddlc', name: '高速线路 4', prefix: 'https://gh.ddlc.top/', ping: 'https://gh.ddlc.top/', defaultBadge: '测速中' },
+  { id: 'github', name: 'GitHub 官方直链', prefix: '', defaultBadge: '海外直连' },
+]
+
+export const SERIES_APPS: readonly SeriesApp[] = [
+  { name: '地图', enName: 'Atlas Maps', url: 'https://cndichengyu.github.io/atlas-maps/' },
+  { name: '图书', enName: 'Folio Books', url: 'https://cndichengyu.github.io/folio-books/' },
+  { name: '输入法', enName: 'iOS Keyboard', url: 'https://cndichengyu.github.io/ios-keyboard/' },
+  { name: '天气', enName: 'Atmos Weather', url: 'https://cndichengyu.github.io/atmos-weather/' },
+]
 
 export const NAV_SECTIONS: readonly NavSection[] = [
   { value: 'showcase', label: '交互体验' },
@@ -131,7 +160,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   {
     value: 'privacy',
     title: '应用会上传我的备忘录吗？支持多设备同步和版本更新吗？',
-    content: '应用默认完全离线运行，没有官方服务器、账号登录、广告或统计追踪。如需多设备同步，可在设置中配置自己的 WebDAV 网盘（支持坚果云、Nextcloud、Alist 与家庭 NAS），自由选择「原生无损」或「开放 Markdown」同步格式并实时查看同步进度；设置中还支持手动或按需开启应用内检查更新，一键查看更新日志并下载安装。隐私笔记默认仅留在本机，未开启时首页自动隐藏。',
+    content: '应用默认完全离线运行，没有官方服务器、账号登录、广告或统计追踪。如需多设备同步，可在设置中配置自己的 WebDAV 网盘（支持坚果云、Nextcloud、Alist 与家庭 NAS），自由选择「原生无损」或「开放 Markdown」同步格式并实时查看同步进度；设置中还支持手动或按需开启应用内检查更新，自动优选国内高速节点多线程下载并一键升级。隐私笔记默认仅留在本机，未开启时首页自动隐藏。',
   },
   {
     value: 'apple',

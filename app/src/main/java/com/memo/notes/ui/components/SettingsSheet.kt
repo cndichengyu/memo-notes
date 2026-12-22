@@ -448,11 +448,11 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                                 }
                             }
                             val updSub = when (updState) {
-                                UpdateState.Idle -> "当前版本 v$curVer · 点击检查新版本"
-                                UpdateState.Checking -> "正在检查 GitHub 最新版本…"
+                                UpdateState.Idle -> "当前版本 v$curVer · 支持国内高速更新"
+                                UpdateState.Checking -> "正在多源检查最新版本…"
                                 is UpdateState.UpToDate -> "当前已是最新版本（v${updState.currentVersion}）"
-                                is UpdateState.Available -> "发现新版本 ${updState.release.tag}（点击下载更新）"
-                                is UpdateState.Downloading -> "正在下载 ${updState.release.tag}…"
+                                is UpdateState.Available -> "发现新版本 ${updState.release.tag}（点击高速下载）"
+                                is UpdateState.Downloading -> "正在高速下载 ${updState.release.tag}…"
                                 is UpdateState.ReadyToInstall -> "${updState.release.tag} 已下载，点击立即安装"
                                 is UpdateState.Error -> "检查失败：${updState.message}"
                             }

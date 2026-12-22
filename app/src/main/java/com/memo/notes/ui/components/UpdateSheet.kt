@@ -152,8 +152,8 @@ fun UpdateSheet(
                             is UpdateState.Error -> if (state.release != null) "下载未完成" else "检查更新失败"
                         }
                         val sub = when (state) {
-                            UpdateState.Idle -> "点击下方按钮检查 GitHub Releases 最新版本"
-                            UpdateState.Checking -> "正在连接 GitHub Releases 获取版本信息"
+                            UpdateState.Idle -> "支持国内高速节点测速与多线程加速下载"
+                            UpdateState.Checking -> "正在多源检测最新版本信息…"
                             is UpdateState.UpToDate -> "已安装版本 v${state.currentVersion}"
                             is UpdateState.Available -> buildReleaseMeta(currentVer, state.release)
                             is UpdateState.Downloading -> buildReleaseMeta(currentVer, state.release)
@@ -178,9 +178,18 @@ fun UpdateSheet(
 
                 if (state is UpdateState.Downloading) {
                     Spacer(Modifier.height(12.dp))
+                    if (state.routeLabel.isNotBlank()) {
+                        val routeDesc = if (state.downloadedBytes > 0L && state.threads > 1) {
+                            "${state.routeLabel} · ${state.threads} 线程高速加速"
+                        } else {
+                            state.routeLabel
+                        }
+                        T(routeDesc, size = 11.5.sp, weight = FontWeight.Medium, color = c.tint)
+                        Spacer(Modifier.height(4.dp))
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val sizeText = when {
-                            state.downloadedBytes <= 0L -> "正在连接下载服务器…"
+                            state.downloadedBytes <= 0L -> "正在连接最快加速节点…"
                             state.totalBytes > 0L -> "${AppUpdateManager.formatBytes(state.downloadedBytes)} / ${AppUpdateManager.formatBytes(state.totalBytes)}"
                             else -> "已下载 ${AppUpdateManager.formatBytes(state.downloadedBytes)}"
                         }
@@ -346,7 +355,7 @@ fun UpdateSheet(
                             .pressScale(scale = 0.97f) { AppUpdateManager.startDownload(context, state.release) },
                         contentAlignment = Alignment.Center,
                     ) {
-                        T("立即下载更新", size = 16.sp, weight = FontWeight.SemiBold, color = c.onTint)
+                        T("高速下载更新", size = 16.sp, weight = FontWeight.SemiBold, color = c.onTint)
                     }
                 }
 
@@ -372,9 +381,9 @@ fun UpdateSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         val btnLabel = when {
-                            state.downloadedBytes <= 0L -> "正在连接…"
-                            state.progress != null -> "正在下载 ${(state.progress * 100).roundToInt()}%"
-                            else -> "正在下载…"
+                            state.downloadedBytes <= 0L -> "优选节点中…"
+                            state.progress != null -> "高速下载 ${(state.progress * 100).roundToInt()}%"
+                            else -> "高速下载中…"
                         }
                         T(btnLabel, size = 16.sp, weight = FontWeight.SemiBold, color = c.secondary)
                     }

@@ -16,6 +16,7 @@ import {
   DEFAULT_APK_SIZE,
   DEFAULT_APK_URL,
   DEFAULT_VERSION,
+  DOWNLOAD_MIRRORS,
   FAQ_ITEMS,
   GALLERY_FILTER_OPTIONS,
   ISSUES_URL,
@@ -23,6 +24,7 @@ import {
   NAV_SECTIONS,
   RELEASES_URL,
   REPO_URL,
+  SERIES_APPS,
   SHOTS,
   SHOWCASE_ITEMS,
 } from './data'
@@ -182,15 +184,67 @@ function onKeydown(e: KeyboardEvent) {
 // FAQ 液态玻璃手风琴（默认展开第一条）
 const openFaqs = ref<string[]>(['size'])
 
-// 自动同步 GitHub Release 最新版本
+// 自动同步最新版本 + 国内多节点自动测速优选
 const version = ref(DEFAULT_VERSION)
 const apkName = ref(DEFAULT_APK_NAME)
-const apkUrl = ref(DEFAULT_APK_URL)
+const rawApkUrl = ref(DEFAULT_APK_URL)
 const apkSize = ref(DEFAULT_APK_SIZE)
 
-function downloadApk() {
+const selectedMirrorIdx = ref(0)
+const mirrorMenuOpen = ref(false)
+const mirrorDropdownRef = ref<HTMLElement | null>(null)
+const mirrorLatencies = ref<Record<number, string>>(
+  Object.fromEntries(DOWNLOAD_MIRRORS.map((m, idx) => [idx, m.defaultBadge])),
+)
+const mirrorBtnLabel = ref('切换下载节点')
+const autoPickedInfo = ref<{ name: string; ms: number } | null>(null)
+
+function mirrorUrl(idx: number): string {
+  const m = DOWNLOAD_MIRRORS[idx] ?? DOWNLOAD_MIRRORS[0]
+  return `${m.prefix}${rawApkUrl.value}`
+}
+
+const activeMirror = computed(() => DOWNLOAD_MIRRORS[selectedMirrorIdx.value] ?? DOWNLOAD_MIRRORS[0])
+const activeDownloadUrl = computed(() => mirrorUrl(selectedMirrorIdx.value))
+
+const mirrorStatusText = computed(() => {
+  const m = activeMirror.value
+  if (autoPickedInfo.value && autoPickedInfo.value.name === m.name) {
+    return `已优选最快国内节点：${m.name} (${autoPickedInfo.value.ms}ms) · ${apkSize.value} · 免费开源无广告`
+  }
+  const lat = mirrorLatencies.value[selectedMirrorIdx.value]
+  if (m.prefix === '') {
+    return `当前下载线路：${m.name} · ${apkSize.value} · 免费开源无广告`
+  }
+  if (lat && lat.endsWith('ms')) {
+    return `当前下载节点：${m.name} (${lat}) · ${apkSize.value} · 免费开源无广告`
+  }
+  return `正在自动优选最快国内节点 · ${apkSize.value} · 免费开源无广告`
+})
+
+function selectMirror(idx: number, closeMenu = true) {
+  selectedMirrorIdx.value = idx
+  const m = DOWNLOAD_MIRRORS[idx]
+  if (m) mirrorBtnLabel.value = m.prefix ? m.name : 'GitHub 直链'
+  if (closeMenu) mirrorMenuOpen.value = false
+}
+
+function toggleMirrorMenu(e: MouseEvent) {
+  e.stopPropagation()
+  mirrorMenuOpen.value = !mirrorMenuOpen.value
+}
+
+function onDocClick(e: MouseEvent) {
+  if (!mirrorMenuOpen.value) return
+  const el = mirrorDropdownRef.value
+  if (el && e.target instanceof Node && !el.contains(e.target)) {
+    mirrorMenuOpen.value = false
+  }
+}
+
+function downloadApk(url: string = activeDownloadUrl.value) {
   const a = document.createElement('a')
-  a.href = apkUrl.value
+  a.href = url
   a.rel = 'noopener noreferrer'
   document.body.appendChild(a)
   a.click()
@@ -203,8 +257,67 @@ function openExternal(url: string) {
 
 let sectionObserver: IntersectionObserver | null = null
 
+function probeDownloadMirrors() {
+  let picked = false
+  DOWNLOAD_MIRRORS.forEach((m, idx) => {
+    if (!m.ping) return
+    const t0 = performance.now()
+    const ctrl = new AbortController()
+    const timer = window.setTimeout(() => ctrl.abort(), 3200)
+    fetch(m.ping, { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal })
+      .then(() => {
+        window.clearTimeout(timer)
+        const ms = Math.max(12, Math.round(performance.now() - t0))
+        mirrorLatencies.value = { ...mirrorLatencies.value, [idx]: `${ms}ms` }
+        if (!picked) {
+          picked = true
+          selectedMirrorIdx.value = idx
+          mirrorBtnLabel.value = m.name
+          autoPickedInfo.value = { name: m.name, ms }
+        }
+      })
+      .catch(() => {
+        window.clearTimeout(timer)
+        mirrorLatencies.value = { ...mirrorLatencies.value, [idx]: '较慢' }
+      })
+  })
+}
+
+async function syncLatestVersion() {
+  try {
+    const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' })
+    if (res.ok) {
+      const data = await res.json()
+      if (data?.versionName) {
+        version.value = data.tag || `v${String(data.versionName).replace(/^v/i, '')}`
+        if (data.apkName) apkName.value = data.apkName
+        if (data.apkUrl) rawApkUrl.value = data.apkUrl
+        if (data.apkSize) apkSize.value = `${(data.apkSize / 1e6).toFixed(1)} MB`
+        return
+      }
+    }
+  } catch {}
+
+  try {
+    const res = await fetch('https://api.github.com/repos/cndichengyu/memo-notes/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+    })
+    if (!res.ok) return
+    const rel = await res.json()
+    if (!rel?.tag_name) return
+    version.value = rel.tag_name
+    const apk = (rel.assets || []).find((a: { name?: string }) => /\.apk$/i.test(a.name || ''))
+    if (apk?.browser_download_url) {
+      rawApkUrl.value = apk.browser_download_url
+      if (apk.name) apkName.value = apk.name
+      if (apk.size) apkSize.value = `${(apk.size / 1e6).toFixed(1)} MB`
+    }
+  } catch {}
+}
+
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
+  document.addEventListener('click', onDocClick)
 
   // 监听滚动同步顶部悬浮 GlassTabBar 液态透镜
   const sectionIds = NAV_SECTIONS.map((s) => s.value)
@@ -225,26 +338,13 @@ onMounted(() => {
     if (el) sectionObserver.observe(el)
   }
 
-  // 自动拉取最新 Release 信息
-  fetch('https://api.github.com/repos/cndichengyu/memo-notes/releases/latest', {
-    headers: { Accept: 'application/vnd.github+json' },
-  })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((rel) => {
-      if (!rel || !rel.tag_name) return
-      version.value = rel.tag_name
-      const apk = (rel.assets || []).find((a: { name?: string }) => /\.apk$/i.test(a.name || ''))
-      if (apk?.browser_download_url) {
-        apkUrl.value = apk.browser_download_url
-        if (apk.name) apkName.value = apk.name
-        if (apk.size) apkSize.value = `${(apk.size / 1e6).toFixed(1)} MB`
-      }
-    })
-    .catch(() => {})
+  probeDownloadMirrors()
+  void syncLatestVersion()
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('click', onDocClick)
   sectionObserver?.disconnect()
   document.body.style.overflow = ''
 })
@@ -313,9 +413,9 @@ onUnmounted(() => {
           <GlassButton
             material="tinted"
             class="btn-gold-glass nav-dl-btn"
-            @click="downloadApk"
+            @click="downloadApk()"
           >
-            下载 APK
+            高速下载
           </GlassButton>
         </div>
       </div>
@@ -362,7 +462,7 @@ onUnmounted(() => {
                 size="lg"
                 icon-position="start"
                 class="btn-gold-glass hero-cta-btn"
-                @click="downloadApk"
+                @click="downloadApk()"
               >
                 <template #icon>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -371,25 +471,60 @@ onUnmounted(() => {
                     <line x1="12" y1="15" x2="12" y2="3" />
                   </svg>
                 </template>
-                下载 Android APK · {{ version }}
+                免费高速下载 · {{ version }}
               </GlassButton>
 
-              <GlassButton
-                material="clear"
-                size="lg"
-                icon-position="end"
-                class="btn-clear-glass hero-cta-btn"
-                @click="openExternal(REPO_URL)"
-              >
-                查看 GitHub 源码
-                <template #icon>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="7" y1="17" x2="17" y2="7" />
-                    <polyline points="7 7 17 7 17 17" />
-                  </svg>
-                </template>
-              </GlassButton>
+              <div ref="mirrorDropdownRef" class="mirror-dropdown" :class="{ open: mirrorMenuOpen }">
+                <GlassButton
+                  material="clear"
+                  size="lg"
+                  icon-position="end"
+                  class="btn-clear-glass hero-cta-btn mirror-trigger-btn"
+                  :aria-expanded="mirrorMenuOpen"
+                  aria-controls="hero-mirror-menu"
+                  @click="toggleMirrorMenu"
+                >
+                  {{ mirrorBtnLabel }}
+                  <template #icon>
+                    <svg
+                      class="mirror-chevron"
+                      :class="{ 'is-open': mirrorMenuOpen }"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <polyline points="6 9 12 15 18 9" />
+                    </svg>
+                  </template>
+                </GlassButton>
+
+                <div id="hero-mirror-menu" class="mirror-menu" role="menu">
+                  <div class="mirror-menu-title">自动测速国内加速线路 · {{ apkSize }}</div>
+                  <a
+                    v-for="(m, idx) in DOWNLOAD_MIRRORS"
+                    :key="m.id"
+                    class="mirror-item"
+                    :class="{ active: selectedMirrorIdx === idx }"
+                    role="menuitem"
+                    :href="mirrorUrl(idx)"
+                    rel="noopener noreferrer"
+                    @click="selectMirror(idx)"
+                  >
+                    <span>{{ m.name }}</span>
+                    <em class="ms-val">{{ mirrorLatencies[idx] }}</em>
+                  </a>
+                </div>
+              </div>
             </div>
+
+            <p class="hero-status" aria-live="polite">
+              <i class="dot-live" />
+              <span>{{ mirrorStatusText }}</span>
+            </p>
 
             <ul class="hero-facts" aria-label="应用概览">
               <li><strong>Android 8.0+</strong><span>系统要求</span></li>
@@ -651,7 +786,21 @@ onUnmounted(() => {
                       <h2>立即下载 备忘录</h2>
                       <span class="dl-badge">{{ version }}</span>
                     </div>
-                    <p class="dl-meta">Android 8.0+ · 约 {{ apkSize }} · 支持应用内更新 · 开源无广告</p>
+                    <p class="dl-meta">Android 8.0+ · 约 {{ apkSize }} · 支持应用内高速更新 · 开源无广告</p>
+                    <div class="dl-mirrors" role="group" aria-label="选择高速下载线路">
+                      <span class="dl-mirrors-label">下载节点</span>
+                      <button
+                        v-for="(m, idx) in DOWNLOAD_MIRRORS"
+                        :key="m.id"
+                        type="button"
+                        class="dl-mirror-chip"
+                        :class="{ active: selectedMirrorIdx === idx }"
+                        @click="selectMirror(idx, false)"
+                      >
+                        <span>{{ m.prefix ? m.name : 'GitHub 直链' }}</span>
+                        <em v-if="mirrorLatencies[idx]?.endsWith('ms')" class="chip-ms">{{ mirrorLatencies[idx] }}</em>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div class="dl-actions">
@@ -660,7 +809,7 @@ onUnmounted(() => {
                     size="lg"
                     icon-position="start"
                     class="btn-gold-glass hero-cta-btn"
-                    @click="downloadApk"
+                    @click="downloadApk()"
                   >
                     <template #icon>
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -669,7 +818,7 @@ onUnmounted(() => {
                         <line x1="12" y1="15" x2="12" y2="3" />
                       </svg>
                     </template>
-                    下载 {{ apkName }}
+                    高速下载 {{ apkName }}
                   </GlassButton>
                   <GlassButton
                     material="clear"
@@ -704,9 +853,24 @@ onUnmounted(() => {
     <!-- 页脚 -->
     <footer class="footer">
       <div class="container footer-inner">
-        <div class="footer-brand">
-          <img src="images/icon.png" alt="" width="24" height="24" />
-          <span><strong>备忘录 · Memo Notes</strong> — 代码基于 GPL-3.0 协议开源</span>
+        <div class="footer-top">
+          <div class="footer-brand">
+            <img src="images/icon.png" alt="" width="24" height="24" />
+            <span><strong>备忘录 · Memo Notes</strong> — 代码基于 GPL-3.0 协议开源</span>
+          </div>
+          <div class="footer-series" aria-label="同系列作品">
+            <span class="footer-series-label">同系列</span>
+            <a
+              v-for="app in SERIES_APPS"
+              :key="app.url"
+              :href="app.url"
+              :title="`${app.name} · ${app.enName}`"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {{ app.name }}
+            </a>
+          </div>
         </div>
         <div class="footer-links">
           <a :href="REPO_URL" target="_blank" rel="noopener noreferrer">GitHub 仓库</a>

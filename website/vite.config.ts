@@ -11,6 +11,12 @@ function sharedDocsImagesPlugin(): Plugin {
   return {
     name: 'shared-docs-images',
     configureServer(server) {
+      server.middlewares.use('/version.json', (_req, res, next) => {
+        const target = path.resolve(docsDir, 'version.json')
+        if (!fs.existsSync(target)) return next()
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        fs.createReadStream(target).pipe(res)
+      })
       server.middlewares.use('/images', (req, res, next) => {
         const clean = (req.url || '').split('?')[0].replace(/^\/+/, '')
         const target = path.resolve(docsImagesDir, clean)

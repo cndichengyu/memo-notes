@@ -1,0 +1,20 @@
+{
+  "versionCode": 8,
+  "versionName": "1.6.0",
+  "tag": "v1.6.0",
+  "publishedDate": "2026-12-20",
+  "title": "v1.6.0 · WebDAV 开放 Markdown 跨端互通",
+  "notes": "• WebDAV 新增「开放 Markdown」跨端互通模式：在「设置 → WebDAV 同步」顶部可自由切换「原生无损」与「开放 Markdown」\n• 与 iPhone / iPad / Mac 跨端双向同步（零风控）：按文件夹自动生成标准 .md 文件与 assets/ 图片目录，可搭配 Obsidian（Remotely Save）、Taio、1Writer、Typora 等双向读写，无需登录 Apple ID\n• 完整富文本、表格与图片双向编解码：支持多级标题、代码块、引用、清单、粗斜体、下划线、删除线、五色文字/高亮及 GFM 表格双向转换，兼容 Obsidian 双链图片\n• 三方基线增量快速跳过与防丢稿保护：外部删除默认将未改动笔记安全移入「最近删除」（30 天可恢复），双端并发编辑自动保存冲突副本",
+  "apkName": "memo-notes-v1.6.0.apk",
+  "apkUrl": "https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk",
+  "apkSize": 29097766,
+  "apkSha256": "5c0a9890ba24039b48e2c98c4f91fe35572cc5cdd7b920ea176b5adb11d23b60",
+  "releaseUrl": "https://github.com/cndichengyu/memo-notes/releases/tag/v1.6.0",
+  "mirrors": [
+    "https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk",
+    "https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk",
+    "https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk",
+    "https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk",
+    "https://git.yylx.win/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk"
+  ]
+}
