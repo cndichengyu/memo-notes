@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.widget.NestedScrollView
 import com.memo.notes.NotesApp
+import com.memo.notes.core.AppExecutors
 import com.memo.notes.doc.Attachment
 import com.memo.notes.doc.DocCodec
 import com.memo.notes.doc.NoteDoc
@@ -19,6 +20,7 @@ import com.memo.notes.editor.RichEditText
 import com.memo.notes.security.PrivacyLock
 import com.memo.notes.ui.Dates
 import com.memo.notes.ui.Route
+import com.memo.notes.ui.components.LiquidGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -83,7 +85,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
         view.listener = this
         view.setOnFocusChangeListener { _, has -> focused = has }
         scrollView.setOnScrollChangeListener(NestedScrollView.OnScrollChangeListener { _, _, y, _, _ ->
-            if (scrollY != y) scrollY = y
+            if (LiquidGlass.enabled && scrollY != y) scrollY = y
             val s = y > 8
             if (s != scrolled) scrolled = s
         })
@@ -105,13 +107,13 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
             editor?.readOnly = true
             editor?.setDoc(NoteDoc.empty())
         } else {
-            val doc = withContext(Dispatchers.Default) { DocCodec.decode(rec.body) }
+            val doc = withContext(AppExecutors.cpu) { DocCodec.decode(rec.body) }
             editor?.setDoc(doc)
             editor?.readOnly = deleted
             docBound = true
         }
         loaded = true
-        drawVersion++
+        if (LiquidGlass.enabled) drawVersion++
     }
 
     /** 隐私笔记完成解锁后，按需从数据库载入正文（与落盘队列串行，避免读到旧数据） */
@@ -121,12 +123,12 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
         main.launch {
             if (closed || docBound || !PrivacyLock.unlocked) return@launch
             val rec = saveMutex.withLock { repo.load(id) } ?: return@launch
-            val doc = withContext(Dispatchers.Default) { DocCodec.decode(rec.body) }
+            val doc = withContext(AppExecutors.cpu) { DocCodec.decode(rec.body) }
             if (closed || !PrivacyLock.unlocked) return@launch
             editor?.setDoc(doc)
             editor?.readOnly = deleted
             docBound = true
-            drawVersion++
+            if (LiquidGlass.enabled) drawVersion++
         }
     }
 
@@ -147,7 +149,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
         editor?.applyTheme(theme)
         header?.setTextColor(theme.secondaryColor)
         header?.typeface = theme.regular
-        drawVersion++
+        if (LiquidGlass.enabled) drawVersion++
     }
 
     private fun updateHeader() {
@@ -159,7 +161,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
     override fun onContentChanged() {
         if (!loaded || !docBound || closed) return
         editGen++
-        drawVersion++
+        if (LiquidGlass.enabled) drawVersion++
         saveJob?.cancel()
         saveJob = main.launch {
             delay(600)
@@ -191,7 +193,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
     // ------------------------------------------------ 保存
 
     private fun launchPersist(doc: NoteDoc, fid: Long, isLocked: Boolean, gen: Long, deleteIfBlank: Boolean): Job =
-        app.appScope.launch {
+        app.appScope.launch(AppExecutors.cpu) {
             saveMutex.withLock {
                 if (deleted) return@withLock
                 val id = noteId

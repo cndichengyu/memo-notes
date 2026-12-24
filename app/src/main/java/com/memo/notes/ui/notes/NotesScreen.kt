@@ -52,7 +52,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.memo.notes.NotesApp
+import com.memo.notes.core.AppExecutors
+import com.memo.notes.data.AttachmentStore
 import com.memo.notes.data.FolderRef
 import com.memo.notes.data.NoteSummary
 import com.memo.notes.data.NotesDb
@@ -87,6 +89,7 @@ import com.memo.notes.doc.MarkdownCodec
 import com.memo.notes.doc.NoteDoc
 import com.memo.notes.editor.AppFonts
 import com.memo.notes.editor.DocSpannable
+import com.memo.notes.editor.ImageCache
 import com.memo.notes.security.PrivacyLock
 import com.memo.notes.security.SecureWindowEffect
 import com.memo.notes.ui.Dates
@@ -156,7 +159,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
     val title = (ref as? FolderRef.Id)?.let { id -> folders?.folders?.firstOrNull { it.id == id.id }?.name } ?: route.title
 
     var selecting by rememberSaveable { mutableStateOf(false) }
-    val selected = remember { mutableStateListOf<Long>() }
+    val selected = remember { mutableStateMapOf<Long, Boolean>() }
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var topMenu by remember { mutableStateOf(false) }
@@ -195,6 +198,39 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val newFolderId = (ref as? FolderRef.Id)?.id ?: NotesDb.DEFAULT_FOLDER_ID
 
+    // 在多核后台计算线程完成日期分组，避免主线程每次重组重新计算 Calendar 分桶
+    val sections by produceState<List<Pair<String, List<NoteSummary>>>>(
+        initialValue = remember(notes, sort, trash) {
+            val l = notes
+            if (l != null && l.size <= 40) groupNotes(l, sort, trash) else emptyList()
+        },
+        notes, sort, trash,
+    ) {
+        val l = notes
+        if (l == null) {
+            value = emptyList()
+            return@produceState
+        }
+        value = withContext(AppExecutors.cpu) { groupNotes(l, sort, trash) }
+    }
+
+    // 多核后台预取首屏缩略图到 GPU 硬件位图缓存，列表/画廊滑动瞬间出图
+    LaunchedEffect(notes, gallery, unlocked) {
+        val l = notes ?: return@LaunchedEffect
+        val reqW = if (gallery && !trash) 600 else 160
+        val store = app.attachments
+        val batch = l.asSequence()
+            .filter { !(it.locked && !unlocked) && it.thumb != null }
+            .take(24)
+            .map { n ->
+                val name = n.thumb!!
+                if (reqW <= AttachmentStore.THUMB_DIM) store.thumb(name) to store.file(name)
+                else store.file(name) to null
+            }
+            .toList()
+        if (batch.isNotEmpty()) ImageCache.prefetchThumbnails(batch, reqW)
+    }
+
     fun exitSelecting() {
         selecting = false
         batchMenu = false
@@ -207,13 +243,13 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
         topMenu = false
         batchMenu = false
         selecting = true
-        if (id !in selected) selected.add(id)
+        selected[id] = true
     }
 
     fun open(n: NoteSummary) {
         if (selecting) {
             Haptics.tick(context)
-            if (n.id in selected) selected.remove(n.id) else selected.add(n.id)
+            if (selected.containsKey(n.id)) selected.remove(n.id) else selected[n.id] = true
         } else nav.push(Route.Editor(n.id, n.folderId))
     }
 
@@ -295,14 +331,13 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                     }
                 }
                 if (list != null) {
-                    val sections = groupNotes(list, sort, trash)
                     for ((header, rows) in sections) {
                         item(key = "h:$header") { SectionHeader(header) }
                         itemsIndexed(rows, key = { _, n -> n.id }) { i, n ->
                             NoteRow(
                                 n = n, first = i == 0, last = i == rows.lastIndex,
                                 sort = sort, trash = trash, showFolder = ref == FolderRef.All || isLockedVault,
-                                selecting = selecting, isSelected = n.id in selected,
+                                selecting = selecting, isSelected = selected.containsKey(n.id),
                                 openKey = openKey, actions = actions,
                                 onOpen = { open(n) },
                                 onLongPress = { enterSelect(n.id) },
@@ -316,7 +351,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
         }
 
         if (!(searching && query.isNotBlank())) {
-            val allIds = list.orEmpty().map { it.id }
+            val allIds = remember(list) { list.orEmpty().map { it.id } }
             val allSelected = allIds.isNotEmpty() && selected.size == allIds.size
             FloatingTopBar(
                 scrolled = scrolled || selecting,
@@ -334,7 +369,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                                 selected.clear()
                             } else {
                                 selected.clear()
-                                selected.addAll(allIds)
+                                allIds.forEach { selected[it] = true }
                             }
                         }
                     } else {
@@ -377,7 +412,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                     horizontalArrangement = if (trash) Arrangement.SpaceBetween else Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val ids = selected.toList()
+                    val ids = selected.keys.toList()
                     val hasSel = ids.isNotEmpty()
                     if (trash) {
                         GlassPill(
@@ -385,7 +420,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                             enabled = !list.isNullOrEmpty(),
                         ) {
                             val targets = ids.ifEmpty { list.orEmpty().map { it.id } }
-                            scope.launch { targets.forEach { repo.restore(it) } }
+                            scope.launch { repo.restoreAll(targets) }
                             exitSelecting()
                         }
                         GlassPill(
@@ -409,7 +444,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                             modifier = Modifier.weight(1f),
                         ) {
                             if (hasSel) {
-                                val orderedIds = list.orEmpty().filter { it.id in ids }.map { it.id }.ifEmpty { ids }
+                                val orderedIds = list.orEmpty().filter { selected.containsKey(it.id) }.map { it.id }.ifEmpty { ids }
                                 scope.launch { shareNotes(context, orderedIds) }
                             }
                         }
@@ -420,7 +455,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                             modifier = Modifier.weight(1f),
                         ) {
                             if (hasSel) {
-                                scope.launch { ids.forEach { repo.trash(it) } }
+                                scope.launch { repo.trashAll(ids) }
                                 exitSelecting()
                             }
                         }
@@ -444,7 +479,10 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
             }
         }
 
-        val selectedNotes = list.orEmpty().filter { it.id in selected }
+        val selectedNotes = remember(list, selected.size, batchMenu) {
+            if (!selecting || selected.isEmpty()) emptyList()
+            else list.orEmpty().filter { selected.containsKey(it.id) }
+        }
         val allSelPinned = selectedNotes.isNotEmpty() && selectedNotes.all { it.pinned }
         val allSelLocked = selectedNotes.isNotEmpty() && selectedNotes.all { it.locked }
         IosInlineMenu(
@@ -458,21 +496,21 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                     title = if (allSelPinned) "取消置顶" else "置顶备忘录",
                     icon = Ic.Pin,
                 ) {
-                    val targets = selected.toList()
+                    val targets = selected.keys.toList()
                     val pinTarget = !allSelPinned
-                    scope.launch { targets.forEach { repo.setPinned(it, pinTarget) } }
+                    scope.launch { repo.setPinnedAll(targets, pinTarget) }
                     exitSelecting()
                 },
                 MenuItem(
                     title = if (allSelLocked) "移出隐私笔记" else "移入隐私笔记",
                     icon = if (allSelLocked) Ic.Unlock else Ic.Lock,
                 ) {
-                    val targets = selected.toList()
+                    val targets = selected.keys.toList()
                     if (allSelLocked) {
-                        scope.launch { targets.forEach { repo.setLocked(it, false) } }
+                        scope.launch { repo.setLockedAll(targets, false) }
                         exitSelecting()
                     } else if (PrivacyLock.isConfigured) {
-                        scope.launch { targets.forEach { repo.setLocked(it, true) } }
+                        scope.launch { repo.setLockedAll(targets, true) }
                         exitSelecting()
                     } else {
                         batchMenu = false
@@ -518,7 +556,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
             onDismiss = { pendingLockNoteIds = null },
             onConfigured = {
                 pendingLockNoteIds = null
-                scope.launch { noteIds.forEach { repo.setLocked(it, true) } }
+                scope.launch { repo.setLockedAll(noteIds, true) }
                 exitSelecting()
             },
         )
@@ -529,7 +567,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
             currentFolder = (ref as? FolderRef.Id)?.id,
             onDismiss = { moving = null },
             onPick = { fid ->
-                scope.launch { ids.forEach { repo.move(it, fid) } }
+                scope.launch { repo.moveAll(ids, fid) }
                 moving = null
                 selecting = false; selected.clear()
             },
@@ -545,7 +583,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
             buttons = listOf(
                 AlertButton("取消", AlertButton.Kind.Cancel) { confirm = null },
                 AlertButton("删除", AlertButton.Kind.Destructive) {
-                    scope.launch { d.ids.forEach { repo.deleteForever(it) } }
+                    scope.launch { repo.deleteForeverAll(d.ids) }
                     confirm = null; selecting = false; selected.clear()
                 },
             ),
@@ -783,7 +821,7 @@ private fun GalleryGrid(
     onOpen: (NoteSummary) -> Unit,
     onLongPress: (NoteSummary) -> Unit,
     selecting: Boolean,
-    selected: List<Long>,
+    selected: Map<Long, Boolean>,
     unlocked: Boolean,
 ) {
     val c = LocalIos.current
@@ -799,7 +837,7 @@ private fun GalleryGrid(
             Box(Modifier.padding(start = 4.dp)) { T(title, size = 34.sp, weight = FontWeight.Bold, maxLines = 1) }
         }
         items(notes, key = { it.id }) { n ->
-            val sel = selecting && n.id in selected
+            val sel = selecting && selected.containsKey(n.id)
             val concealed = n.locked && !unlocked
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -906,26 +944,31 @@ suspend fun shareNote(context: Context, id: Long) {
     shareNotes(context, listOf(id))
 }
 
-/** 支持单篇与多选合并分享（文本 + 富文本 HTML；超大批量自动降级为 Markdown 文件避免 IPC 溢出） */
+/** 支持单篇与多选合并分享（全链路后台单 SQL 批量加载 + 多核编解码，超大批量自动导出 Markdown 文件） */
 suspend fun shareNotes(context: Context, ids: List<Long>) {
     if (ids.isEmpty()) return
     val repo = NotesApp.instance.repo
-    val docs = ArrayList<NoteDoc>(ids.size)
-    for (id in ids) {
-        val rec = repo.load(id) ?: continue
-        if (rec.locked && !PrivacyLock.unlocked) continue
-        docs += DocCodec.decode(rec.body)
+    val unlocked = PrivacyLock.unlocked
+    val records = repo.loadAll(ids)
+    val docs = withContext(AppExecutors.cpu) {
+        records.asSequence()
+            .filter { !(it.locked && !unlocked) }
+            .map { DocCodec.decode(it.body) }
+            .toList()
     }
     if (docs.isEmpty()) {
         Toast.makeText(context, "当前所选备忘录无法分享", Toast.LENGTH_SHORT).show()
         return
     }
     if (docs.size == 1) {
-        val doc = docs.first()
+        val (plain, html) = withContext(AppExecutors.cpu) {
+            val doc = docs.first()
+            DocSpannable.toShareText(doc) to DocSpannable.toShareHtml(doc)
+        }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, DocSpannable.toShareText(doc))
-            putExtra(Intent.EXTRA_HTML_TEXT, DocSpannable.toShareHtml(doc))
+            putExtra(Intent.EXTRA_TEXT, plain)
+            putExtra(Intent.EXTRA_HTML_TEXT, html)
         }
         runCatching {
             context.startActivity(Intent.createChooser(send, "共享备忘录").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -933,27 +976,32 @@ suspend fun shareNotes(context: Context, ids: List<Long>) {
         return
     }
 
-    val plainJoined = docs.joinToString("\n\n──────────\n\n") { DocSpannable.toShareText(it).trimEnd() }
-    val htmlJoined = docs.joinToString("<hr/>") { DocSpannable.toShareHtml(it) }
-    val totalBytes = plainJoined.toByteArray(Charsets.UTF_8).size + htmlJoined.toByteArray(Charsets.UTF_8).size
+    val prepared = withContext(AppExecutors.cpu) {
+        val plainJoined = docs.joinToString("\n\n──────────\n\n") { DocSpannable.toShareText(it).trimEnd() }
+        val htmlJoined = docs.joinToString("<hr/>") { DocSpannable.toShareHtml(it) }
+        val totalBytes = plainJoined.toByteArray(Charsets.UTF_8).size + htmlJoined.toByteArray(Charsets.UTF_8).size
+        Triple(plainJoined, htmlJoined, totalBytes)
+    }
 
-    if (totalBytes <= 200 * 1024) {
+    if (prepared.third <= 200 * 1024) {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, "备忘录（共 ${docs.size} 篇）")
-            putExtra(Intent.EXTRA_TEXT, plainJoined)
-            putExtra(Intent.EXTRA_HTML_TEXT, htmlJoined)
+            putExtra(Intent.EXTRA_TEXT, prepared.first)
+            putExtra(Intent.EXTRA_HTML_TEXT, prepared.second)
         }
         runCatching {
             context.startActivity(Intent.createChooser(send, "分享 ${docs.size} 篇备忘录").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     } else {
-        // 超大批量导出为标准 Markdown 文件，规避 Android Binder 传输上限
-        val mdFile = withContext(Dispatchers.IO) {
+        // 超大批量在后台线程构建并写入标准 Markdown 文件，规避 Android Binder 传输上限与主线程阻塞
+        val mdFile = withContext(AppExecutors.io) {
+            val content = withContext(AppExecutors.cpu) {
+                docs.joinToString("\n\n---\n\n") { MarkdownCodec.encode(it).trimEnd() } + "\n"
+            }
             val dir = File(context.applicationContext.cacheDir, "shares").apply { mkdirs() }
             dir.listFiles()?.forEach { it.delete() }
             val out = File(dir, "备忘录导出_${docs.size}篇.md")
-            val content = docs.joinToString("\n\n---\n\n") { MarkdownCodec.encode(it).trimEnd() } + "\n"
             out.writeText(content, Charsets.UTF_8)
             out
         }

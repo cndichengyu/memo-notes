@@ -456,7 +456,7 @@ onUnmounted(() => {
             </h1>
 
             <p class="hero-desc">
-              <strong>备忘录（Memo Notes）</strong> 是一款参考 iOS 视觉层次与交互细节打造的安卓原生富文本备忘录。支持多级排版、勾选清单、内嵌表格、手绘涂鸦、隐私笔记锁、<strong>WebDAV 原生与开放 Markdown 双模式同步</strong>（可与 iPhone / Mac 跨端互通）、可选 <strong>Liquid Glass 液态玻璃</strong>质感与高清渐变表情，默认本地离线，无广告无追踪。
+              <strong>备忘录（Memo Notes）</strong> 是一款参考 iOS 视觉层次与交互细节打造的安卓原生富文本备忘录。全面适配 <strong>120Hz 高刷与 GPU 流畅渲染</strong>，支持多级排版、勾选清单、内嵌表格、手绘涂鸦、隐私笔记锁、<strong>WebDAV 原生与开放 Markdown 双模式同步</strong>（可与 iPhone / Mac 跨端互通）、可选 <strong>Liquid Glass 液态玻璃</strong>质感与高清渐变表情，默认本地离线，无广告无追踪。
             </p>
 
             <div class="hero-cta">

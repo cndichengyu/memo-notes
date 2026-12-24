@@ -44,10 +44,16 @@ object AppFonts {
     private const val CJK_REGULAR = "fonts/HarmonyOS_SansSC_Regular.ttf"
     private const val CJK_SEMIBOLD = "fonts/HarmonyOS_SansSC_Semibold.ttf"
 
+    @Volatile
     private var emoji: FontFamily? = null
+    @Volatile
     private var latin: FontFamily? = null
+    @Volatile
     private var cjk: FontFamily? = null
+    @Volatile
     private var mono: FontFamily? = null
+    @Volatile
+    private var monoFuture: java.util.concurrent.Future<FontFamily?>? = null
     private var inited = false
     private val cache = HashMap<Int, Typeface>()
 
@@ -75,21 +81,42 @@ object AppFonts {
         useSystemEmoji = prefs.getBoolean(PREF_SYSTEM_EMOJI, false)
         if (Build.VERSION.SDK_INT < 29) return
         val am = context.applicationContext.assets
-        emoji = load("表情") { FontFamily.Builder(Font.Builder(map(am, EMOJI)).build()).build() }
-        latin = load("Inter") {
-            val upright = map(am, INTER)
-            val italic = map(am, INTER_ITALIC)
-            val b = FontFamily.Builder(inter(upright, 400, false))
-            for (w in intArrayOf(300, 500, 600, 700)) b.addFont(inter(upright, w, false))
-            for (w in intArrayOf(400, 600, 700)) b.addFont(inter(italic, w, true))
-            b.build()
+        val pool = com.memo.notes.core.AppExecutors.cpuExecutor
+        // 并行在多核后台线程完成三套核心内置字体的内存映射与构建，避免主线程串行阻塞
+        val emojiTask = pool.submit<FontFamily?> {
+            load("表情") { FontFamily.Builder(Font.Builder(map(am, EMOJI)).build()).build() }
         }
-        cjk = load("HarmonyOS Sans") {
-            FontFamily.Builder(Font.Builder(map(am, CJK_REGULAR)).setWeight(400).build())
-                .addFont(Font.Builder(map(am, CJK_SEMIBOLD)).setWeight(600).build())
-                .build()
+        val latinTask = pool.submit<FontFamily?> {
+            load("Inter") {
+                val upright = map(am, INTER)
+                val italic = map(am, INTER_ITALIC)
+                val b = FontFamily.Builder(inter(upright, 400, false))
+                for (w in intArrayOf(300, 500, 600, 700)) b.addFont(inter(upright, w, false))
+                for (w in intArrayOf(400, 600, 700)) b.addFont(inter(italic, w, true))
+                b.build()
+            }
         }
-        mono = load("等宽") { systemMono() }
+        val cjkTask = pool.submit<FontFamily?> {
+            load("HarmonyOS Sans") {
+                FontFamily.Builder(Font.Builder(map(am, CJK_REGULAR)).setWeight(400).build())
+                    .addFont(Font.Builder(map(am, CJK_SEMIBOLD)).setWeight(600).build())
+                    .build()
+            }
+        }
+        // SystemFonts.getAvailableFonts() 需扫描系统字体目录，完全异步延迟执行，不拖慢冷启动首帧
+        monoFuture = pool.submit<FontFamily?> {
+            load("等宽") { systemMono() }.also { mono = it }
+        }
+        emoji = runCatching { emojiTask.get() }.getOrNull()
+        latin = runCatching { latinTask.get() }.getOrNull()
+        cjk = runCatching { cjkTask.get() }.getOrNull()
+        // 异步预热常用字重 Typeface 与 ComposeFontFamily，消除首屏布局时的瞬时卡顿
+        pool.execute {
+            for (w in intArrayOf(400, 500, 600, 700)) {
+                try { typeface(w, false, false) } catch (_: Throwable) {}
+            }
+            try { typeface(400, true, false) } catch (_: Throwable) {}
+        }
     }
 
     /**
@@ -164,8 +191,11 @@ object AppFonts {
         val activeEmoji = if (useSystemEmoji) null else emoji
         val activeLatin = if (useSystemFont) null else latin
         val activeCjk = if (useSystemFont) null else cjk
+        val resolvedMono = if (mono) {
+            this.mono ?: runCatching { monoFuture?.get() }.getOrNull().also { if (it != null) this.mono = it }
+        } else null
         val families = if (mono) {
-            listOfNotNull(activeEmoji, if (activeEmoji != null || activeCjk != null) this.mono else null, activeCjk)
+            listOfNotNull(activeEmoji, if (activeEmoji != null || activeCjk != null) resolvedMono else null, activeCjk)
         } else {
             listOfNotNull(activeEmoji, activeLatin, activeCjk)
         }

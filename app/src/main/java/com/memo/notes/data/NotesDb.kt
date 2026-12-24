@@ -11,6 +11,14 @@ class NotesDb(context: Context) : SQLiteOpenHelper(context, "notes.db", null, 3)
 
     override fun onConfigure(db: SQLiteDatabase) {
         db.enableWriteAheadLogging()
+        // WAL 模式下放宽同步刷盘级别并开启内存页缓存与内存映射，大幅提升多线程并发读取速度
+        try {
+            db.rawQuery("PRAGMA synchronous = NORMAL", null).use {}
+            db.rawQuery("PRAGMA temp_store = MEMORY", null).use {}
+            db.rawQuery("PRAGMA cache_size = -8000", null).use {}
+            db.rawQuery("PRAGMA mmap_size = 33554432", null).use {}
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onCreate(db: SQLiteDatabase) {

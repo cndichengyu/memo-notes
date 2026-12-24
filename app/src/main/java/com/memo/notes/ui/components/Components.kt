@@ -89,8 +89,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -177,17 +180,17 @@ fun Modifier.pressScale(
     if (onLongPress == null) {
         val src = remember { MutableInteractionSource() }
         val pressed by src.collectIsPressedAsState()
-        val s by animateFloatAsState(if (pressed) scale else 1f, spring(stiffness = 1200f), label = "press")
+        val sState = animateFloatAsState(if (pressed) scale else 1f, spring(stiffness = 1200f), label = "press")
         return this
-            .graphicsLayer { scaleX = s; scaleY = s }
+            .graphicsLayer { val s = sState.value; scaleX = s; scaleY = s }
             .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
     }
     var pressed by remember { mutableStateOf(false) }
     val curClick by rememberUpdatedState(onClick)
     val curLong by rememberUpdatedState(onLongPress)
-    val s by animateFloatAsState(if (pressed) scale else 1f, spring(stiffness = 1200f), label = "pressLp")
+    val sState = animateFloatAsState(if (pressed) scale else 1f, spring(stiffness = 1200f), label = "pressLp")
     return this
-        .graphicsLayer { scaleX = s; scaleY = s }
+        .graphicsLayer { val s = sState.value; scaleX = s; scaleY = s }
         .pointerInput(enabled) {
             if (!enabled) return@pointerInput
             detectTapGestures(
@@ -571,7 +574,7 @@ fun SwipeRow(
         }
         Box(
             Modifier
-                .offset { IntOffset(x.roundToInt(), 0) }
+                .graphicsLayer { translationX = x }
                 .draggable(
                     state = rememberDraggableState { d ->
                         anim?.cancel()
@@ -982,6 +985,14 @@ fun IosSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit)
         )
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val dialogView = LocalView.current
+        val dialogCtx = LocalContext.current
+        LaunchedEffect(dialogView) {
+            com.memo.notes.core.GpuRenderer.applyToView(dialogView)
+            (dialogView.parent as? DialogWindowProvider)?.window?.let {
+                com.memo.notes.core.GpuRenderer.applyToDialogWindow(it, dialogCtx)
+            }
+        }
         Box(
             Modifier
                 .fillMaxSize()
@@ -1096,14 +1107,21 @@ fun BottomSearchBar(
 fun Thumb(name: String, modifier: Modifier = Modifier, reqWidth: Int = 160) {
     val c = LocalIos.current
     val store = NotesApp.instance.attachments
-    // 缩略图只有 THUMB_DIM 大小；需要更大的（画廊）就读原图，由 ImageCache 按 reqWidth 降采样
-    val file = remember(name, reqWidth) {
-        (if (reqWidth <= com.memo.notes.data.AttachmentStore.THUMB_DIM) store.thumb(name).takeIf { it.exists() } else null)
-            ?: store.file(name)
+    // 不在主线程执行 File.exists()，交由多核位图线程池异步判定缩略图/原图并解码 GPU 硬件位图
+    val primary = remember(name, reqWidth) {
+        if (reqWidth <= com.memo.notes.data.AttachmentStore.THUMB_DIM) store.thumb(name) else store.file(name)
     }
-    var bmp by remember(file, reqWidth) { mutableStateOf<ImageBitmap?>(ImageCache.peek(file, reqWidth)?.asImageBitmap()) }
-    LaunchedEffect(file, reqWidth) {
-        if (bmp == null) ImageCache.get(file, reqWidth) { b -> if (b != null) bmp = b.asImageBitmap() }?.let { bmp = it.asImageBitmap() }
+    val fallback = remember(name, reqWidth) {
+        if (reqWidth <= com.memo.notes.data.AttachmentStore.THUMB_DIM) store.file(name) else null
+    }
+    var bmp by remember(primary, reqWidth) {
+        mutableStateOf<ImageBitmap?>(ImageCache.peekImageBitmap(primary, fallback, reqWidth))
+    }
+    LaunchedEffect(primary, reqWidth) {
+        if (bmp == null) {
+            ImageCache.getImageBitmap(primary, fallback, reqWidth) { b -> if (b != null) bmp = b }
+                ?.let { bmp = it }
+        }
     }
     Box(modifier.clip(RoundedCornerShape(7.dp)).background(c.fill)) {
         bmp?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }

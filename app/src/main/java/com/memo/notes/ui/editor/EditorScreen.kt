@@ -86,7 +86,10 @@ import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.memo.notes.NotesApp
+import com.memo.notes.core.AppExecutors
+import com.memo.notes.core.GpuRenderer
 import com.memo.notes.doc.ImageAttachment
+import kotlinx.coroutines.withContext
 import com.memo.notes.doc.ListKind
 import com.memo.notes.doc.TableAttachment
 import com.memo.notes.editor.AppFonts
@@ -438,12 +441,18 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                                             moreMenu = false
                                             attachMenu = false
                                             val snap = controller.snapshotForShare()
-                                            val send = Intent(Intent.ACTION_SEND).apply {
-                                                type = "text/plain"
-                                                putExtra(Intent.EXTRA_TEXT, com.memo.notes.editor.DocSpannable.toShareText(snap))
-                                                putExtra(Intent.EXTRA_HTML_TEXT, com.memo.notes.editor.DocSpannable.toShareHtml(snap))
+                                            scope.launch {
+                                                val (plain, html) = withContext(AppExecutors.cpu) {
+                                                    com.memo.notes.editor.DocSpannable.toShareText(snap) to
+                                                        com.memo.notes.editor.DocSpannable.toShareHtml(snap)
+                                                }
+                                                val send = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/plain"
+                                                    putExtra(Intent.EXTRA_TEXT, plain)
+                                                    putExtra(Intent.EXTRA_HTML_TEXT, html)
+                                                }
+                                                runCatching { context.startActivity(Intent.createChooser(send, "共享备忘录")) }
                                             }
-                                            runCatching { context.startActivity(Intent.createChooser(send, "共享备忘录")) }
                                         }
                                         CapsuleButton(Ic.Ellipsis) {
                                             attachMenu = false
@@ -705,6 +714,7 @@ private fun buildEditorViews(ctx: android.content.Context, controller: EditorCon
     val scroll = EditorScrollView(ctx).apply {
         isVerticalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        GpuRenderer.applyToView(this)
     }
     val column = EditorColumn(ctx).apply {
         // 让 EditText 失去焦点时焦点落在容器上，而不是又回到 EditText
@@ -721,6 +731,7 @@ private fun buildEditorViews(ctx: android.content.Context, controller: EditorCon
     }
     val editor = RichEditText(ctx, theme, NotesApp.instance.attachments.dir).apply {
         setPadding((20 * dp).toInt(), (4 * dp).toInt(), (20 * dp).toInt(), (160 * dp).toInt())
+        GpuRenderer.applyToView(this)
     }
     column.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         topMargin = statusTopPx + (60 * dp).toInt()

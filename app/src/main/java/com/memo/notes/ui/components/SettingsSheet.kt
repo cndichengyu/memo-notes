@@ -37,6 +37,7 @@ import com.memo.notes.sync.SyncState
 import com.memo.notes.sync.WebDavSyncManager
 import com.memo.notes.sync.WebDavSyncMode
 import com.memo.notes.ui.theme.LocalIos
+import com.memo.notes.update.AppChangelog
 import com.memo.notes.update.AppUpdateManager
 import com.memo.notes.update.UpdateState
 import kotlinx.coroutines.launch
@@ -503,6 +504,22 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                                 Spacer(Modifier.height(6.dp))
                                 IosProgressBar(progress = updState.progress, height = 4.dp)
                             }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Ic.ChevronRight, c.tertiary, 15.dp)
+                    }
+                    GroupedRow(
+                        first = false,
+                        last = false,
+                        modifier = Modifier.heightIn(min = 54.dp),
+                        onClick = {
+                            onDismiss()
+                            AppChangelog.openCurrentPreview(context)
+                        },
+                    ) {
+                        Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                            T("查看本版更新内容", size = 16.sp)
+                            T("回顾 v$curVer 新特性与请喝咖啡入口", size = 12.sp, color = c.secondary)
                         }
                         Spacer(Modifier.width(8.dp))
                         Icon(Ic.ChevronRight, c.tertiary, 15.dp)

@@ -155,6 +155,35 @@ class NotesRepository(context: Context) {
         }
     }
 
+    /** 批量单次 SQL 读取多篇备忘录，并保持传入的 ID 顺序（用于多选批量分享） */
+    suspend fun loadAll(ids: List<Long>): List<NoteRecord> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext emptyList()
+        val byId = HashMap<Long, NoteRecord>(ids.size)
+        for (chunk in ids.chunked(200)) {
+            val placeholders = chunk.joinToString(",") { "?" }
+            val args = chunk.map { it.toString() }.toTypedArray()
+            db.rawQuery(
+                "SELECT id, folder_id, body, created, modified, pinned, deleted, locked FROM notes WHERE id IN ($placeholders)",
+                args,
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val rec = NoteRecord(
+                        id = c.getLong(0),
+                        folderId = c.getLong(1),
+                        body = c.getBlob(2),
+                        created = c.getLong(3),
+                        modified = c.getLong(4),
+                        pinned = c.getInt(5) != 0,
+                        deleted = if (c.isNull(6)) null else c.getLong(6),
+                        locked = c.getInt(7) != 0,
+                    )
+                    byId[rec.id] = rec
+                }
+            }
+        }
+        ids.mapNotNull { byId[it] }
+    }
+
     // ---------------------------------------------------------------- 写入
 
     /** 保存（不存在则新建），返回 note id */
@@ -212,7 +241,11 @@ class NotesRepository(context: Context) {
 
     suspend fun setPinned(id: Long, pinned: Boolean) = update(id) { put("pinned", if (pinned) 1 else 0) }
 
+    suspend fun setPinnedAll(ids: Collection<Long>, pinned: Boolean) = updateBatch(ids) { put("pinned", if (pinned) 1 else 0) }
+
     suspend fun setLocked(id: Long, locked: Boolean) = update(id) { put("locked", if (locked) 1 else 0) }
+
+    suspend fun setLockedAll(ids: Collection<Long>, locked: Boolean) = updateBatch(ids) { put("locked", if (locked) 1 else 0) }
 
     /** 关闭隐私笔记保护时，将所有锁定笔记安全解除锁定并归入普通文件夹 */
     suspend fun unlockAllLockedNotes() = withContext(Dispatchers.IO) {
@@ -231,32 +264,79 @@ class NotesRepository(context: Context) {
 
     suspend fun move(id: Long, folderId: Long) = update(id) { put("folder_id", folderId) }
 
+    suspend fun moveAll(ids: Collection<Long>, folderId: Long) = updateBatch(ids) { put("folder_id", folderId) }
+
     suspend fun trash(id: Long) = update(id) { put("deleted", System.currentTimeMillis()) }
 
-    suspend fun restore(id: Long) = withContext(Dispatchers.IO) {
+    suspend fun trashAll(ids: Collection<Long>) {
         val now = System.currentTimeMillis()
-        // 原文件夹已删除则恢复到默认“备忘录”
-        db.execSQL(
-            """UPDATE notes SET deleted = NULL, updated_at = ?,
-               folder_id = CASE WHEN EXISTS(SELECT 1 FROM folders WHERE id = notes.folder_id) THEN folder_id ELSE ${NotesDb.DEFAULT_FOLDER_ID} END
-               WHERE id = ?""",
-            arrayOf<Any>(now, id)
-        )
+        updateBatch(ids) { put("deleted", now) }
+    }
+
+    suspend fun restore(id: Long) = restoreAll(listOf(id))
+
+    /** 单事务批量恢复多篇备忘录，只触发一次数据库刷新，消除多选批量操作掉帧 */
+    suspend fun restoreAll(ids: Collection<Long>) = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext
+        val now = System.currentTimeMillis()
+        val database = db
+        database.beginTransaction()
+        try {
+            for (id in ids) {
+                database.execSQL(
+                    """UPDATE notes SET deleted = NULL, updated_at = ?,
+                       folder_id = CASE WHEN EXISTS(SELECT 1 FROM folders WHERE id = notes.folder_id) THEN folder_id ELSE ${NotesDb.DEFAULT_FOLDER_ID} END
+                       WHERE id = ?""",
+                    arrayOf<Any>(now, id)
+                )
+            }
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
         bump(local = true)
     }
 
-    suspend fun deleteForever(id: Long) = withContext(Dispatchers.IO) {
+    suspend fun deleteForever(id: Long) = deleteForeverAll(listOf(id))
+
+    suspend fun deleteForeverAll(ids: Collection<Long>) = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext
         val now = System.currentTimeMillis()
-        db.beginTransaction()
+        val database = db
+        database.beginTransaction()
         try {
-            db.rawQuery("SELECT sync_id FROM notes WHERE id = ?", arrayOf(id.toString())).use { c ->
-                if (c.moveToFirst()) recordTombstone(db, "note", c.getString(0), now)
+            for (id in ids) {
+                val arg = arrayOf(id.toString())
+                database.rawQuery("SELECT sync_id FROM notes WHERE id = ?", arg).use { c ->
+                    if (c.moveToFirst()) recordTombstone(database, "note", c.getString(0), now)
+                }
+                database.delete("note_files", "note_id = ?", arg)
+                database.delete("notes", "id = ?", arg)
             }
-            db.delete("note_files", "note_id = ?", arrayOf(id.toString()))
-            db.delete("notes", "id = ?", arrayOf(id.toString()))
-            db.setTransactionSuccessful()
+            database.setTransactionSuccessful()
         } finally {
-            db.endTransaction()
+            database.endTransaction()
+        }
+        bump(local = true)
+    }
+
+    private suspend fun updateBatch(ids: Collection<Long>, block: ContentValues.() -> Unit) = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext
+        val cv = ContentValues().apply {
+            block()
+            put("updated_at", System.currentTimeMillis())
+        }
+        val database = db
+        database.beginTransaction()
+        try {
+            for (chunk in ids.toList().chunked(200)) {
+                val placeholders = chunk.joinToString(",") { "?" }
+                val args = chunk.map { it.toString() }.toTypedArray()
+                database.update("notes", cv, "id IN ($placeholders)", args)
+            }
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
         }
         bump(local = true)
     }

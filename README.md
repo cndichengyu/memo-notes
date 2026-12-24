@@ -30,11 +30,11 @@
 
 官网与应用内更新均内置**国内多节点自动测速 + 4 线程分片高速下载**，国内用户推荐优先使用下方高速加速线路（或前往 [官网](https://cndichengyu.github.io/memo-notes/) 自动测速下载）：
 
-- **[国内高速线路 1（推荐）](https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk)**
-- **[国内高速线路 2](https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk)**
-- **[国内高速线路 3](https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk)**
-- **[国内高速线路 4](https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk)**
-- **[GitHub 官方直链 (memo-notes-v1.6.1.apk)](https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk)** · [查看全部 Releases 版本](https://github.com/cndichengyu/memo-notes/releases/latest)
+- **[国内高速线路 1（推荐）](https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk)**
+- **[国内高速线路 2](https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk)**
+- **[国内高速线路 3](https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk)**
+- **[国内高速线路 4](https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk)**
+- **[GitHub 官方直链 (memo-notes-v1.7.0.apk)](https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk)** · [查看全部 Releases 版本](https://github.com/cndichengyu/memo-notes/releases/latest)
 
 - **系统要求**：Android 8.0（API 26）及以上
 - **字体与表情**：内置字体与 Fluent 渐变表情依赖 Android 10（API 29）的自定义字体回退接口，应用内支持随时切换为系统自带字体或系统自带表情；Android 8 / 9 设备自动使用系统默认样式
@@ -117,6 +117,11 @@
   - 在「设置 → 应用更新」中可随时手动检查最新版本，或按需开启「启动时自动检查更新」（默认关闭，零后台联网）；支持官网 `version.json`、jsDelivr CDN 与 GitHub Releases 多源检测，国内访问顺畅不限流
   - 内置国内多节点并发测速选优与 **4 线程 HTTP Range 分片并发高速下载**，实时展示当前加速线路、下载进度条与网速，节点异常时自动无感降级或切换备用线路
   - 下载完成后自动执行 PK 魔数 + 精确字节数 + SHA-256 完整性校验并引导系统安装器一键升级，升级后自动清理旧缓存包
+  - 每次版本升级后首次打开自动弹窗展示本次**更新内容**与**请开发者喝杯咖啡 ☕**入口（支持微信 / 支付宝一键切换与高清收款码保存至相册），关闭后本版不再重复打扰，也可随时在「设置 → 应用更新 → 查看本版更新内容」中回顾
+- **GPU 高帧率渲染与全链路多线程流畅引擎（全局默认开启）**
+  - 完整接入 Android 原生高刷 API：自动识别当前物理分辨率及 LTPO 可变刷新率下的 90Hz / 120Hz / 144Hz 峰值档位（`Display.Mode.getAlternativeRefreshRates`、`preferredDisplayModeId`），Android 15+ 启用触控瞬时高刷拉升（`setFrameRateBoostOnTouchEnabled`）与 `REQUESTED_FRAME_RATE_CATEGORY_HIGH`，覆盖主界面、编辑器与全部独立弹窗窗口
+  - 全链路 GPU 硬件合成：推入/返回转场自动启用 GPU 离屏纹理合成；Liquid Glass 具备单透镜 GPU 帧缓存与零重组动画读取；手绘画板支持 O(1) 贝塞尔增量路径与 GPU 缓存图层；画廊/列表缩略图与看图优先采用 API 28+ `Bitmap.Config.HARDWARE` 硬件位图直通显存并支持首屏异步预取
+  - 三路隔离多线程调度：多核计算池、独立图像解码池与 IO 调度器分离，将内置字体并行映射、系统等宽字体扫描、WebDAV Keystore 凭据加解密、日期分组计算、单事务批量操作与多选分享全部移出主线程，配合 SQLite WAL 内存映射调优，滑动、编辑与大批量管理丝滑不掉帧
 - **Liquid Glass 液态玻璃质感（设置中一键开关）**
   - 参照苹果 iOS 26 与 `bilalgursen/liquid-glass` 光学与弹簧物理常数原生实现：Android 13+ 采用系统硬件高斯模糊 + AGSL 实时光学折射着色器，支持边缘向内弯曲、RGB 棱镜色散、菲涅耳反光与 1.25dp 左上/右下高光棱线
   - 完整复现果冻按压膨胀与水滴异相回弹、按住微拖橡皮筋拉伸（体积守恒）、随指尖滑动的内部光斑、胶囊组整体联动、按钮锚点液态菜单绽放、悬浮编辑工具栏、搜索栏、弹窗按钮以及可横向拖动的透明玻璃开关，全应用玻璃控件跟手手感完全统一
@@ -139,7 +144,8 @@
 | 本地存储 | Android 原生 `SQLiteOpenHelper`（开启 WAL 模式）+ 协程 Flow 响应式查询，支持跨设备 `sync_id` 与删除墓碑 |
 | 云端同步 | 基于 OkHttp 自研 RFC 4918 WebDAV 客户端，提供原生无损与开放 Markdown 双模式双向增量合并引擎，实时进度回传，Android Keystore AES-256-GCM 加密本地凭据 |
 | 应用内更新 | 官网 `version.json` / jsDelivr CDN / GitHub Releases 多源检测，国内节点并发测速选优 + 4 线程 HTTP Range 分片并发下载、SHA-256 校验与 `FileProvider` 系统安装器引导 |
-| 视觉质感 | 可选开启 Liquid Glass 液态玻璃引擎：Android 13+ 采用硬件高斯模糊 `RenderEffect` 串联 AGSL 实时折射着色器 + 果冻弹簧与光波物理 |
+| 视觉质感 | 可选开启 Liquid Glass 液态玻璃引擎：Android 13+ 采用硬件高斯模糊 `RenderEffect` 串联 AGSL 实时折射着色器 + 单透镜 GPU 帧缓存 + 果冻弹簧与光波物理 |
+| 渲染与并发 | 全局硬件加速 + Android 原生 90/120/144Hz 高刷 API（`alternativeRefreshRates` / `REQUESTED_FRAME_RATE_CATEGORY_HIGH` / `setFrameRateBoostOnTouchEnabled`）+ 三路隔离多核线程池 + API 28+ 硬件位图缓存 |
 | 表情字体构建 | `tools/emoji/` 提供基于 `fonttools`、`pillow`、`resvg-py`、`uharfbuzz`、`pngquant` 的完整构建与塑形验证脚本 |
 
 ### 目录结构
@@ -150,18 +156,19 @@ app/src/main/
 │   ├── emoji/          # MemoEmoji.ttf（Fluent Color 矢量渲染位图字体）及 MIT 许可
 │   └── fonts/          # HarmonyOS Sans SC、Inter 字体文件及对应许可
 └── java/com/memo/notes/
+    ├── core/           # 多核隔离线程池（AppExecutors）与原生 GPU / 120Hz 高刷渲染控制器（GpuRenderer）
     ├── doc/            # 文档模型（NoteDoc）、二进制编解码（DocCodec）、双向 Markdown 编解码（MarkdownCodec）与富文本分享解析（RichTextImporter）
-    ├── data/           # SQLite 数据库、Repository、图片附件存储与清理
-    ├── editor/         # RichEditText、Span 绘制、字体回退（AppFonts）、图片缓存
+    ├── data/           # SQLite WAL 内存映射数据库、单事务批量 Repository、图片附件存储与清理
+    ├── editor/         # RichEditText、Span 绘制、并行字体回退（AppFonts）、GPU 硬件位图缓存（ImageCache）
     ├── security/       # 隐私笔记本地密码哈希、生物识别解锁与防截屏控制
-    ├── sync/           # WebDAV 客户端、Keystore 凭据加密、原生与开放 Markdown 双向同步引擎
-    ├── update/         # 应用内版本检查、流式下载校验与系统安装器引导
+    ├── sync/           # WebDAV 客户端、Keystore 凭据异步加密、原生与开放 Markdown 双向同步引擎
+    ├── update/         # 应用内高速多源更新引擎（AppUpdateManager）与版本更新弹窗控制（AppChangelog）
     └── ui/
         ├── Haptics.kt  # 线性马达清脆触感原语封装
         ├── folders/    # 文件夹页、同步进度卡片、更新横幅与隐私笔记入口
         ├── notes/      # 备忘录列表、画廊视图、搜索页
-        ├── editor/     # 编辑页、格式面板、表格编辑器、手绘画板、图片查看器
-        ├── components/ # 玻璃质感悬浮栏、进度条、设置/WebDAV/更新/隐私面板、矢量图标
+        ├── editor/     # 编辑页、格式面板、表格编辑器、GPU 增量手绘画板、图片查看器
+        ├── components/ # 玻璃质感悬浮栏、进度条、设置/WebDAV/更新/更新后弹窗/赞赏/隐私面板、矢量图标
         └── theme/      # 浅色 / 深色配色体系
 tools/
 ├── env.example.sh      # 命令行构建环境变量模板

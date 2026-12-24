@@ -16,6 +16,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.memo.notes.core.AppExecutors
+import com.memo.notes.core.GpuRenderer
 import com.memo.notes.data.NotesDb
 import com.memo.notes.doc.DocCodec
 import com.memo.notes.doc.RichTextImporter
@@ -23,16 +25,18 @@ import com.memo.notes.security.PrivacyLock
 import com.memo.notes.ui.NavHost
 import com.memo.notes.ui.Navigator
 import com.memo.notes.ui.Route
+import com.memo.notes.ui.components.PostUpdateSheet
 import com.memo.notes.ui.editor.EditorScreen
 import com.memo.notes.ui.folders.FoldersScreen
 import com.memo.notes.ui.notes.NotesScreen
 import com.memo.notes.ui.theme.MemoTheme
-import kotlinx.coroutines.Dispatchers
+import com.memo.notes.update.AppChangelog
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private var shareEvent by mutableStateOf<Pair<Long, Intent>?>(null)
     private var shareSeq = 0L
+    private var displayListenerHandle: AutoCloseable? = null
 
     private fun enqueueShare(intent: Intent?) {
         if (RichTextImporter.isShareIntent(intent) && intent != null) {
@@ -46,6 +50,8 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        GpuRenderer.applyToWindow(this)
+        displayListenerHandle = GpuRenderer.registerDisplayListener(this)
         if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
         }
@@ -68,16 +74,17 @@ class MainActivity : ComponentActivity() {
                     val ev = pending ?: return@LaunchedEffect
                     val (_, shareIntent) = ev
                     val app = NotesApp.instance
-                    val doc = withContext(Dispatchers.IO) {
+                    val doc = withContext(AppExecutors.io) {
                         RichTextImporter.fromShareIntent(this@MainActivity, shareIntent, app.attachments)
                     }
                     val savedId = if (doc != null && !doc.isBlank) {
-                        withContext(Dispatchers.IO) {
+                        val encoded = withContext(AppExecutors.cpu) { DocCodec.encode(doc) }
+                        withContext(AppExecutors.io) {
                             app.repo.save(
                                 id = null,
                                 folderId = NotesDb.DEFAULT_FOLDER_ID,
                                 doc = doc,
-                                body = DocCodec.encode(doc),
+                                body = encoded,
                                 touch = true,
                             )
                         }
@@ -98,6 +105,13 @@ class MainActivity : ComponentActivity() {
                         is Route.Editor -> EditorScreen(route, nav)
                     }
                 }
+                // 每次版本更新后首次启动自动弹出「更新内容 + 请开发者喝杯咖啡 ☕」弹窗
+                AppChangelog.pendingSheet?.let { info ->
+                    PostUpdateSheet(
+                        info = info,
+                        onDismiss = { AppChangelog.markSeen(this@MainActivity) },
+                    )
+                }
             }
         }
     }
@@ -110,6 +124,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        GpuRenderer.applyToWindow(this)
         PrivacyLock.onAppResume()
         com.memo.notes.sync.WebDavSyncManager.triggerOnForeground()
         com.memo.notes.update.AppUpdateManager.onAppResume(this)
@@ -118,5 +133,11 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         PrivacyLock.onAppStop()
+    }
+
+    override fun onDestroy() {
+        displayListenerHandle?.close()
+        displayListenerHandle = null
+        super.onDestroy()
     }
 }

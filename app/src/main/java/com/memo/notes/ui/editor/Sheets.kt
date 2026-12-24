@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,15 +51,18 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
@@ -66,8 +70,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.memo.notes.NotesApp
+import com.memo.notes.core.AppExecutors
+import com.memo.notes.core.GpuRenderer
 import com.memo.notes.editor.ImageCache
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.memo.notes.ui.components.GlassCircle
 import com.memo.notes.ui.components.GlassPill
 import com.memo.notes.ui.components.Ic
@@ -85,13 +94,19 @@ fun ImageViewer(file: String, onDismiss: () -> Unit) {
     val density = LocalDensity.current
     val widthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() } * 2
     val f = remember(file) { NotesApp.instance.attachments.file(file) }
-    var bmp by remember(file) { mutableStateOf<ImageBitmap?>(ImageCache.peek(f, widthPx)?.asImageBitmap()) }
+    var bmp by remember(file) { mutableStateOf<ImageBitmap?>(ImageCache.peekImageBitmap(f, null, widthPx)) }
     LaunchedEffect(file) {
-        if (bmp == null) ImageCache.get(f, widthPx) { b -> if (b != null) bmp = b.asImageBitmap() }?.let { bmp = it.asImageBitmap() }
+        if (bmp == null) ImageCache.getImageBitmap(f, null, widthPx) { b -> if (b != null) bmp = b }?.let { bmp = it }
     }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     Dialog(onDismissRequest = onDismiss, properties = fullScreen) {
+        val v = LocalView.current
+        val ctx = LocalContext.current
+        LaunchedEffect(v) {
+            GpuRenderer.applyToView(v)
+            (v.parent as? DialogWindowProvider)?.window?.let { GpuRenderer.applyToDialogWindow(it, ctx) }
+        }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             bmp?.let {
                 Image(
@@ -207,18 +222,55 @@ fun TableEditor(initial: List<List<String>>, onDismiss: () -> Unit, onSave: (Lis
     }
 }
 
-// ============================================================ 手绘（笔画矢量记录，完成后栅格化为图片附件）
+// ============================================================ 手绘（GPU 增量图层缓存 + 后台多线程栅格化）
 
-private class Stroke2(val color: Color, val width: Float, val points: MutableList<Offset>)
+private class Stroke2(
+    val color: Color,
+    val width: Float,
+    val points: MutableList<Offset>,
+) {
+    /** 增量维护贝塞尔平滑路径，拖拽时 O(1) 追加，避免每帧从零重建全部笔画 */
+    val path: Path = Path().apply {
+        val first = points.firstOrNull()
+        if (first != null) {
+            moveTo(first.x, first.y)
+            lineTo(first.x + 0.1f, first.y)
+        }
+    }
+
+    fun appendPoint(pt: Offset) {
+        val prev = points.lastOrNull()
+        points.add(pt)
+        if (prev == null) {
+            path.moveTo(pt.x, pt.y)
+            path.lineTo(pt.x + 0.1f, pt.y)
+        } else {
+            val midX = (prev.x + pt.x) * 0.5f
+            val midY = (prev.y + pt.y) * 0.5f
+            path.quadraticTo(prev.x, prev.y, midX, midY)
+        }
+    }
+
+    fun finishPath() {
+        val last = points.lastOrNull() ?: return
+        if (points.size > 1) path.lineTo(last.x, last.y)
+    }
+}
 
 @Composable
 fun SketchScreen(onDismiss: () -> Unit, onDone: (Bitmap) -> Unit) {
     val c = LocalIos.current
+    val scope = rememberCoroutineScope()
     val strokes = remember { mutableStateListOf<Stroke2>() }
     val redo = remember { mutableStateListOf<Stroke2>() }
     var current by remember { mutableStateOf<Stroke2?>(null) }
     var tick by remember { mutableIntStateOf(0) }
+    var committedVersion by remember { mutableIntStateOf(0) }
+    var cachedVersion by remember { mutableIntStateOf(-1) }
+    var cachedSize by remember { mutableStateOf(IntSize.Zero) }
+    var rendering by remember { mutableStateOf(false) }
     var size by remember { mutableStateOf(IntSize.Zero) }
+    val committedLayer = rememberGraphicsLayer()
     val ink = if (c.dark) Color.White else Color.Black
     val colors = listOf(ink) + paletteColors(c.dark)
     var color by remember { mutableStateOf(ink) }
@@ -229,36 +281,59 @@ fun SketchScreen(onDismiss: () -> Unit, onDone: (Bitmap) -> Unit) {
     LaunchedEffect(c.dark) {
         if (c.dark && color == Color.Black) color = Color.White
         else if (!c.dark && color == Color.White) color = Color.Black
+        committedVersion++
     }
     val paper = c.editorBg
 
-    fun render(): Bitmap? {
+    suspend fun renderAsync(): Bitmap? {
         if (strokes.isEmpty() || size.width == 0) return null
-        var minY = Float.MAX_VALUE
-        var maxY = 0f
-        strokes.forEach { s -> s.points.forEach { minY = minOf(minY, it.y); maxY = maxOf(maxY, it.y) } }
+        val snapshot = strokes.map { s -> Triple(s.color, s.width, s.points.toList()) }
+        val targetW = size.width
+        val targetH = size.height.toFloat()
         val pad = with(density) { 24.dp.toPx() }
-        val top = (minY - pad).coerceAtLeast(0f)
-        val bottom = (maxY + pad).coerceAtMost(size.height.toFloat())
-        val h = (bottom - top).toInt().coerceAtLeast(1)
-        val bmp = Bitmap.createBitmap(size.width, h, Bitmap.Config.ARGB_8888)
-        val cv = Canvas(bmp)
-        cv.drawColor(paper.toArgb())
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+        val paperArgb = paper.toArgb()
+        return withContext(AppExecutors.cpu) {
+            var minY = Float.MAX_VALUE
+            var maxY = 0f
+            snapshot.forEach { (_, _, pts) -> pts.forEach { minY = minOf(minY, it.y); maxY = maxOf(maxY, it.y) } }
+            val top = (minY - pad).coerceAtLeast(0f)
+            val bottom = (maxY + pad).coerceAtMost(targetH)
+            val h = (bottom - top).toInt().coerceAtLeast(1)
+            val bmp = Bitmap.createBitmap(targetW, h, Bitmap.Config.ARGB_8888)
+            val cv = Canvas(bmp)
+            cv.drawColor(paperArgb)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+            }
+            cv.translate(0f, -top)
+            for ((col, w, pts) in snapshot) {
+                p.color = if (col == Color.Transparent) paperArgb else col.toArgb()
+                p.strokeWidth = w
+                if (pts.size == 1) {
+                    cv.drawPoint(pts[0].x, pts[0].y, p)
+                } else if (pts.size > 1) {
+                    val path = android.graphics.Path()
+                    path.moveTo(pts[0].x, pts[0].y)
+                    for (i in 1 until pts.size) {
+                        val prev = pts[i - 1]
+                        val pt = pts[i]
+                        path.quadTo(prev.x, prev.y, (prev.x + pt.x) * 0.5f, (prev.y + pt.y) * 0.5f)
+                    }
+                    path.lineTo(pts.last().x, pts.last().y)
+                    cv.drawPath(path, p)
+                }
+            }
+            bmp
         }
-        cv.translate(0f, -top)
-        for (s in strokes) {
-            p.color = (if (s.color == Color.Transparent) paper else s.color).toArgb()
-            p.strokeWidth = s.width
-            val path = android.graphics.Path()
-            s.points.forEachIndexed { i, o -> if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
-            if (s.points.size == 1) cv.drawPoint(s.points[0].x, s.points[0].y, p) else cv.drawPath(path, p)
-        }
-        return bmp
     }
 
     Dialog(onDismissRequest = onDismiss, properties = fullScreen) {
+        val v = LocalView.current
+        val ctx = LocalContext.current
+        LaunchedEffect(v) {
+            GpuRenderer.applyToView(v)
+            (v.parent as? DialogWindowProvider)?.window?.let { GpuRenderer.applyToDialogWindow(it, ctx) }
+        }
         Box(Modifier.fillMaxSize().background(paper)) {
             Canvas(
                 Modifier
@@ -270,26 +345,57 @@ fun SketchScreen(onDismiss: () -> Unit, onDone: (Bitmap) -> Unit) {
                                 val s = Stroke2(if (eraser) Color.Transparent else color, if (eraser) eraseW else penW, mutableListOf(o))
                                 current = s
                                 redo.clear()
-                            },
-                            onDrag = { ch, _ ->
-                                current?.points?.add(ch.position)
                                 tick++
                             },
-                            onDragEnd = { current?.let { strokes.add(it) }; current = null },
-                            onDragCancel = { current?.let { strokes.add(it) }; current = null },
+                            onDrag = { ch, _ ->
+                                current?.appendPoint(ch.position)
+                                tick++
+                            },
+                            onDragEnd = {
+                                current?.let {
+                                    it.finishPath()
+                                    strokes.add(it)
+                                    committedVersion++
+                                }
+                                current = null
+                            },
+                            onDragCancel = {
+                                current?.let {
+                                    it.finishPath()
+                                    strokes.add(it)
+                                    committedVersion++
+                                }
+                                current = null
+                            },
                         )
                     }
             ) {
                 @Suppress("UNUSED_EXPRESSION") tick
-                val all = if (current != null) strokes + current!! else strokes
-                for (s in all) {
-                    val path = Path()
-                    s.points.forEachIndexed { i, o -> if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
-                    if (s.points.size == 1) path.lineTo(s.points[0].x + 0.1f, s.points[0].y)
+                val curSize = IntSize(this.size.width.toInt(), this.size.height.toInt())
+                // 已落笔笔画仅在落笔 / 撤销 / 重做 / 尺寸变更时录制一次到 GPU GraphicsLayer，绘制实时笔画时零重绘开销
+                if (curSize.width > 0 && curSize.height > 0) {
+                    if (cachedVersion != committedVersion || cachedSize != curSize) {
+                        committedLayer.record(size = curSize) {
+                            drawRect(paper)
+                            for (s in strokes) {
+                                drawPath(
+                                    s.path,
+                                    color = if (s.color == Color.Transparent) paper else s.color,
+                                    style = Stroke(width = s.width, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                                )
+                            }
+                        }
+                        cachedVersion = committedVersion
+                        cachedSize = curSize
+                    }
+                    drawLayer(committedLayer)
+                }
+                val active = current
+                if (active != null) {
                     drawPath(
-                        path,
-                        color = if (s.color == Color.Transparent) paper else s.color,
-                        style = Stroke(width = s.width, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        active.path,
+                        color = if (active.color == Color.Transparent) paper else active.color,
+                        style = Stroke(width = active.width, cap = StrokeCap.Round, join = StrokeJoin.Round),
                     )
                 }
             }
@@ -299,13 +405,32 @@ fun SketchScreen(onDismiss: () -> Unit, onDone: (Bitmap) -> Unit) {
             ) {
                 GlassPill("取消", onClick = onDismiss)
                 Spacer(Modifier.weight(1f))
-                GlassCircle(Ic.Undo, enabled = strokes.isNotEmpty()) { if (strokes.isNotEmpty()) redo.add(strokes.removeAt(strokes.lastIndex)) }
+                GlassCircle(Ic.Undo, enabled = strokes.isNotEmpty()) {
+                    if (strokes.isNotEmpty()) {
+                        redo.add(strokes.removeAt(strokes.lastIndex))
+                        committedVersion++
+                    }
+                }
                 Spacer(Modifier.width(8.dp))
-                GlassCircle(Ic.Redo, enabled = redo.isNotEmpty()) { if (redo.isNotEmpty()) strokes.add(redo.removeAt(redo.lastIndex)) }
+                GlassCircle(Ic.Redo, enabled = redo.isNotEmpty()) {
+                    if (redo.isNotEmpty()) {
+                        strokes.add(redo.removeAt(redo.lastIndex))
+                        committedVersion++
+                    }
+                }
                 Spacer(Modifier.width(8.dp))
-                GlassPill("完成", bold = true) {
-                    val b = render()
-                    if (b != null) onDone(b) else onDismiss()
+                GlassPill("完成", bold = true, enabled = !rendering) {
+                    if (rendering) return@GlassPill
+                    if (strokes.isEmpty()) {
+                        onDismiss()
+                        return@GlassPill
+                    }
+                    rendering = true
+                    scope.launch {
+                        val b = renderAsync()
+                        rendering = false
+                        if (b != null) onDone(b) else onDismiss()
+                    }
                 }
             }
             Row(

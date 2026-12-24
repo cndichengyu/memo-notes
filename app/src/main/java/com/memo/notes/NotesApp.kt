@@ -1,6 +1,7 @@
 package com.memo.notes
 
 import android.app.Application
+import com.memo.notes.core.AppExecutors
 import com.memo.notes.data.AttachmentStore
 import com.memo.notes.data.NotesDb
 import com.memo.notes.data.NotesRepository
@@ -11,8 +12,8 @@ import com.memo.notes.doc.ListKind
 import com.memo.notes.doc.NoteDoc
 import com.memo.notes.doc.ParaAttrs
 import com.memo.notes.doc.ParaStyle
+import com.memo.notes.update.AppChangelog
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -22,8 +23,8 @@ class NotesApp : Application() {
     lateinit var attachments: AttachmentStore
         private set
 
-    /** 比页面活得久的后台任务（离开编辑页时的最终保存等） */
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** 比页面活得久的后台任务（使用多核计算线程池，避免阻塞 UI 线程） */
+    val appScope = CoroutineScope(SupervisorJob() + AppExecutors.cpu)
 
     val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
 
@@ -33,19 +34,23 @@ class NotesApp : Application() {
         com.memo.notes.editor.AppFonts.init(this)
         com.memo.notes.security.PrivacyLock.init(this)
         com.memo.notes.ui.components.LiquidGlass.init(this)
-        com.memo.notes.sync.WebDavSyncManager.init(this)
         com.memo.notes.update.AppUpdateManager.init(this)
+        AppChangelog.checkOnAppStart(this)
         repo = NotesRepository(this)
         repo.onLocalMutation = { com.memo.notes.sync.WebDavSyncManager.notifyLocalChange() }
         attachments = AttachmentStore(this)
-        appScope.launch(Dispatchers.IO) {
+        // WebDAV 凭据加载涉及 AndroidKeyStore IPC，在后台 IO 线程异步初始化
+        com.memo.notes.sync.WebDavSyncManager.init(this)
+        appScope.launch(AppExecutors.io) {
+            attachments.ensureDir()
             repo.purgeOldTrash()
             attachments.gc(repo.referencedFiles())
             if (!prefs.getBoolean("seeded", false)) {
-                if (repo.noteCount() == 0) seedWelcome()
+                val existing = repo.noteCount()
+                if (existing == 0) seedWelcome()
                 prefs.edit().putBoolean("seeded", true).apply()
+                AppChangelog.finishInitialCheck(this@NotesApp, hadExistingNotes = existing > 0)
             }
-            com.memo.notes.sync.WebDavSyncManager.triggerOnForeground()
             com.memo.notes.update.AppUpdateManager.cleanupOldApks(this@NotesApp)
             com.memo.notes.update.AppUpdateManager.checkOnStartupIfEnabled(this@NotesApp)
         }

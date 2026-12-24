@@ -51,8 +51,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -153,15 +153,6 @@ fun FoldersScreen(nav: Navigator) {
     val davActive = WebDavSyncManager.config.isActive
     val davState = WebDavSyncManager.state
     val davBusy = davState is SyncState.Syncing
-    val syncSpin = if (davBusy) {
-        val inf = rememberInfiniteTransition(label = "syncSpin")
-        inf.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
-            label = "syncRot",
-        ).value
-    } else 0f
 
     ProvideLiquidGlassBackdrop(backdrop) {
     Box(Modifier.fillMaxSize().background(c.groupedBg)) {
@@ -195,7 +186,7 @@ fun FoldersScreen(nav: Navigator) {
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Ic.Sync, c.tint, 16.dp, Modifier.rotate(syncSpin))
+                                    SpinningSyncIcon(spinning = true, tint = c.tint, size = 16.dp)
                                     Spacer(Modifier.width(8.dp))
                                     T(
                                         syncing.stage,
@@ -382,14 +373,13 @@ fun FoldersScreen(nav: Navigator) {
                     }
                     if (davActive) {
                         Spacer(Modifier.width(10.dp))
-                        GlassCircle(
-                            icon = Ic.Sync,
+                        SpinningSyncButton(
+                            spinning = davBusy,
                             tint = when (davState) {
                                 is SyncState.Error -> c.destructive
                                 is SyncState.Syncing -> c.tint
                                 else -> c.label
                             },
-                            iconModifier = Modifier.rotate(syncSpin),
                         ) { if (!davBusy) WebDavSyncManager.launchSync() }
                     }
                 },
@@ -484,4 +474,43 @@ fun FoldersScreen(nav: Navigator) {
             },
         )
     }
+}
+
+/** 独立旋转动画作用域 + GPU graphicsLayer 读取旋转角，避免 WebDAV 同步时整页 120Hz 重组 */
+@Composable
+private fun SpinningSyncIcon(spinning: Boolean, tint: Color, size: androidx.compose.ui.unit.Dp) {
+    val rotState = if (spinning) {
+        val inf = rememberInfiniteTransition(label = "syncSpinIcon")
+        inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+            label = "syncRotIcon",
+        )
+    } else null
+    Icon(
+        icon = Ic.Sync,
+        tint = tint,
+        size = size,
+        modifier = if (rotState != null) Modifier.graphicsLayer { rotationZ = rotState.value } else Modifier,
+    )
+}
+
+@Composable
+private fun SpinningSyncButton(spinning: Boolean, tint: Color, onClick: () -> Unit) {
+    val rotState = if (spinning) {
+        val inf = rememberInfiniteTransition(label = "syncSpinBtn")
+        inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+            label = "syncRotBtn",
+        )
+    } else null
+    GlassCircle(
+        icon = Ic.Sync,
+        tint = tint,
+        iconModifier = if (rotState != null) Modifier.graphicsLayer { rotationZ = rotState.value } else Modifier,
+        onClick = onClick,
+    )
 }

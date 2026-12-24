@@ -76,13 +76,24 @@ object WebDavSyncManager {
 
     fun init(context: Context) {
         val ctx = context.applicationContext
-        config = WebDavPrefs.load(ctx)
-        lastSyncedAt = WebDavPrefs.loadLastSyncAt(ctx)
-        lastSummary = WebDavPrefs.loadLastSummary(ctx)
-        state = if (lastSyncedAt > 0L && lastSummary.isNotEmpty()) {
-            SyncState.Success(lastSummary, lastSyncedAt)
-        } else {
-            SyncState.Idle
+        // 避免在冷启动主线程上调用 AndroidKeyStore / Cipher IPC，异步加载凭据与上次同步状态
+        NotesApp.instance.appScope.launch(com.memo.notes.core.AppExecutors.io) {
+            val loadedCfg = WebDavPrefs.load(ctx)
+            val loadedAt = WebDavPrefs.loadLastSyncAt(ctx)
+            val loadedSummary = WebDavPrefs.loadLastSummary(ctx)
+            withContext(Dispatchers.Main.immediate) {
+                config = loadedCfg
+                lastSyncedAt = loadedAt
+                lastSummary = loadedSummary
+                state = if (loadedAt > 0L && loadedSummary.isNotEmpty()) {
+                    SyncState.Success(loadedSummary, loadedAt)
+                } else {
+                    SyncState.Idle
+                }
+            }
+            if (loadedCfg.isActive) {
+                triggerOnForeground()
+            }
         }
     }
 
@@ -98,7 +109,9 @@ object WebDavSyncManager {
             MarkdownWebDavSync.clearBaseline(ctx)
         }
         config = clean
-        WebDavPrefs.save(ctx, clean)
+        NotesApp.instance.appScope.launch(com.memo.notes.core.AppExecutors.io) {
+            WebDavPrefs.save(ctx, clean)
+        }
         if (!clean.isActive) {
             debounceJob?.cancel()
             if (state is SyncState.Error) state = SyncState.Idle

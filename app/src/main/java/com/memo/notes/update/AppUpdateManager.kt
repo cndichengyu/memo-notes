@@ -302,6 +302,7 @@ object AppUpdateManager {
                         }
                         homeBannerDismissed = false
                         state = if (cached != null) {
+                            AppChangelog.recordPendingOtaRelease(ctx, release)
                             UpdateState.ReadyToInstall(release, cached)
                         } else {
                             UpdateState.Available(release)
@@ -363,6 +364,7 @@ object AppUpdateManager {
             cancelActiveCalls()
             result.fold(
                 onSuccess = { apkFile ->
+                    AppChangelog.recordPendingOtaRelease(ctx, release)
                     state = UpdateState.ReadyToInstall(release, apkFile)
                 },
                 onFailure = { e ->
@@ -390,6 +392,7 @@ object AppUpdateManager {
     /** 拉起系统包安装器；若尚未开启「允许安装未知应用」则返回 [InstallLaunchResult.NEEDS_PERMISSION] */
     fun installApk(context: Context, apkFile: File): InstallLaunchResult {
         if (!apkFile.exists() || apkFile.length() <= 0L) return InstallLaunchResult.FAILED
+        availableRelease?.let { AppChangelog.recordPendingOtaRelease(context, it) }
         if (!context.packageManager.canRequestPackageInstalls()) {
             pendingInstallFile = apkFile
             return InstallLaunchResult.NEEDS_PERMISSION

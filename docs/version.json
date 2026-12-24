@@ -1,20 +1,20 @@
 {
-  "versionCode": 9,
-  "versionName": "1.6.1",
-  "tag": "v1.6.1",
+  "versionCode": 10,
+  "versionName": "1.7.0",
+  "tag": "v1.7.0",
   "publishedDate": "2026-12-23",
-  "title": "v1.6.1 · 高速多线程更新、长按多选分享与请喝咖啡",
-  "notes": "• 应用内多节点 4 线程高速更新：新增多源版本检测、国内高速镜像并发测速选优与 4 线程分片并发下载，实时显示当前线路与下载速度，异常自动重连降级，并执行完整性与 SHA-256 校验后一键升级\n• 长按直接多选与多选批量分享：画廊视图、列表视图与回收站均支持长按任意备忘录直接进入多选模式，支持一键全选、批量移动、删除、置顶、移入隐私笔记与多选合并分享（超大批量自动导出为 Markdown 文件）\n• 新增「请开发者喝杯咖啡 ☕」：在「设置」顶部新增赞赏入口，支持微信支付 / 支付宝一键切换与高清海报保存至相册",
-  "apkName": "memo-notes-v1.6.1.apk",
-  "apkUrl": "https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk",
-  "apkSize": 29282694,
-  "apkSha256": "d2e6ed0ab3ef8db9380ccc4021d7ca5d12f0bf1f751acfcb9b0744bf09307ef2",
-  "releaseUrl": "https://github.com/cndichengyu/memo-notes/releases/tag/v1.6.1",
+  "title": "v1.7.0 · GPU 高刷渲染加速、多线程流畅引擎与更新提醒",
+  "notes": "• GPU 硬件渲染与 120Hz 原生高刷适配：全局自动启用硬件加速与 Android 原生高刷接口（完整支持 90/120/144Hz、LTPO 高刷档位与触控瞬时高刷拉升）；页面推入/返回转场采用 GPU 离屏纹理合成，滑动、左滑与手绘画板增量图层流畅不掉帧\n• Liquid Glass GPU 帧缓存与硬件位图加速：液态玻璃新增单透镜 GPU 帧缓存与零重组动画读取；列表/画廊缩略图与看图优先解码为 API 28+ GPU 硬件位图，并支持首屏缩略图后台预取\n• 全链路多线程调度，消除主线程卡顿：引入多核计算池、独立图像解码池与 IO 调度三路隔离，将内置字体并行映射、WebDAV 密钥加解密、日期分组、单事务批量操作与多选分享全部迁出主线程\n• 每次更新后自动弹窗提示：升级后首次启动自动展示本次更新内容与「请开发者喝杯咖啡 ☕」赞赏卡片（支持微信/支付宝切换与保存高清收款码），关闭后本版不再重复打扰",
+  "apkName": "memo-notes-v1.7.0.apk",
+  "apkUrl": "https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk",
+  "apkSize": 29315482,
+  "apkSha256": "059160f024511c3b42967f1338ec2d2bec2d77869840a0057d90ce0498af7504",
+  "releaseUrl": "https://github.com/cndichengyu/memo-notes/releases/tag/v1.7.0",
   "mirrors": [
-    "https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk",
-    "https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk",
-    "https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk",
-    "https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk",
-    "https://git.yylx.win/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk"
+    "https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk",
+    "https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk",
+    "https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk",
+    "https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk",
+    "https://git.yylx.win/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk"
   ]
 }

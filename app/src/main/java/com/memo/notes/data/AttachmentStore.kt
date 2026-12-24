@@ -19,7 +19,9 @@ import kotlin.math.roundToInt
  * 导入时统一降采样到长边 ≤ 2560 并纠正 EXIF 方向，避免编辑器解码超大图。
  */
 class AttachmentStore(private val context: Context) {
-    val dir: File = File(context.filesDir, "attachments").apply { mkdirs() }
+    val dir: File = File(context.filesDir, "attachments")
+
+    fun ensureDir(): File = dir.apply { if (!exists()) mkdirs() }
 
     fun file(name: String) = File(dir, name)
     fun thumb(name: String) = File(dir, thumbName(name))
@@ -28,6 +30,7 @@ class AttachmentStore(private val context: Context) {
 
     suspend fun importImage(uri: Uri): Imported? = withContext(Dispatchers.IO) {
         runCatching {
+            ensureDir()
             val cr = context.contentResolver
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -59,6 +62,7 @@ class AttachmentStore(private val context: Context) {
 
     /** 保存绘图等应用内生成的位图 */
     suspend fun saveBitmap(bmp: Bitmap): Imported = withContext(Dispatchers.IO) {
+        ensureDir()
         val name = UUID.randomUUID().toString() + ".png"
         FileOutputStream(file(name)).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val t = scaleToMax(bmp, THUMB_DIM)
@@ -73,6 +77,7 @@ class AttachmentStore(private val context: Context) {
         // 防路径穿越：只允许纯文件名
         val safe = File(name).name
         if (safe.isEmpty() || safe != name || safe.contains("..")) return
+        ensureDir()
         val target = file(safe)
         val tmp = File(dir, "$safe.tmp")
         FileOutputStream(tmp).use { it.write(bytes) }

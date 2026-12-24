@@ -25,8 +25,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.memo.notes.core.GpuRenderer
 import com.memo.notes.data.FolderRef
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.isActive
@@ -205,6 +207,13 @@ fun NavHost(nav: Navigator, content: @Composable (Route) -> Unit) {
                         .fillMaxSize()
                         .graphicsLayer {
                             val pv = topEntry.offset.value
+                            val animating = pv > 0.001f && pv < 0.999f
+                            // 转场进行时提升为 GPU 离屏纹理合成，静止后立即释放显存
+                            compositingStrategy = if (animating && GpuRenderer.enabled) {
+                                CompositingStrategy.Offscreen
+                            } else {
+                                CompositingStrategy.Auto
+                            }
                             if (isTop) {
                                 translationX = w * pv
                                 alpha = if (pv >= 1f) 0f else 1f

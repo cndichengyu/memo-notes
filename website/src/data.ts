@@ -43,8 +43,8 @@ export const REPO_URL = 'https://github.com/cndichengyu/memo-notes'
 export const RELEASES_URL = `${REPO_URL}/releases`
 export const ISSUES_URL = `${REPO_URL}/issues`
 export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`
-export const DEFAULT_VERSION = 'v1.6.1'
-export const DEFAULT_APK_NAME = 'memo-notes-v1.6.1.apk'
+export const DEFAULT_VERSION = 'v1.7.0'
+export const DEFAULT_APK_NAME = 'memo-notes-v1.7.0.apk'
 export const DEFAULT_APK_URL = `${REPO_URL}/releases/download/${DEFAULT_VERSION}/${DEFAULT_APK_NAME}`
 export const DEFAULT_APK_SIZE = '29.3 MB'
 

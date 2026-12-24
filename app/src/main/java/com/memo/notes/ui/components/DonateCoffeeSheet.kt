@@ -71,7 +71,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
-private enum class CoffeePayChannel(
+internal enum class CoffeePayChannel(
     val title: String,
     val badge: String,
     val hint: String,
@@ -297,9 +297,9 @@ fun DonateCoffeeSheet(onDismiss: () -> Unit) {
     }
 }
 
-/** 合成高清纯净赞赏收款码海报并保存至系统相册 */
-private suspend fun saveCoffeePosterToGallery(context: Context, channel: CoffeePayChannel): Boolean =
-    withContext(Dispatchers.IO) {
+/** 合成高清纯净赞赏收款码海报并保存至系统相册（供独立赞赏页与更新后弹窗共用） */
+internal suspend fun saveCoffeePosterToGallery(context: Context, channel: CoffeePayChannel): Boolean =
+    withContext(com.memo.notes.core.AppExecutors.io) {
         runCatching {
             val qrBmp = BitmapFactory.decodeResource(context.resources, channel.resId) ?: return@withContext false
             val w = 1080

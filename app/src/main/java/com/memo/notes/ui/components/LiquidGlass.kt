@@ -116,7 +116,54 @@ class LiquidGlassBackdrop(
     @Volatile
     var hasRecorded: Boolean = false
     @Volatile
+    var contentVersion: Long = 0L
+    @Volatile
     var surfaceColor: Color = Color.White
+}
+
+/** 单个液态玻璃透镜的 GPU 帧缓存指纹：底层内容与触控光波未变化时直接复用已有 GPU 渲染图层 */
+private class LensRenderCache {
+    var hasFrame: Boolean = false
+    var contentVersion: Long = -1L
+    var relX: Float = Float.NaN
+    var relY: Float = Float.NaN
+    var w: Float = Float.NaN
+    var h: Float = Float.NaN
+    var dark: Boolean = false
+    var surfaceColor: Int = 0
+    var frost: Float = Float.NaN
+    var press: Float = Float.NaN
+    var glow: Float = Float.NaN
+    var glowSpread: Float = Float.NaN
+    var tx: Float = Float.NaN
+    var ty: Float = Float.NaN
+
+    fun matches(
+        ver: Long, rx: Float, ry: Float, cw: Float, ch: Float, isDark: Boolean, surfArgb: Int,
+        fr: Float, pr: Float, gl: Float, gs: Float, cx: Float, cy: Float,
+    ): Boolean {
+        if (!hasFrame || contentVersion != ver || dark != isDark || surfaceColor != surfArgb) return false
+        return abs(relX - rx) < 0.25f &&
+            abs(relY - ry) < 0.25f &&
+            abs(w - cw) < 0.5f &&
+            abs(h - ch) < 0.5f &&
+            abs(frost - fr) < 0.002f &&
+            abs(press - pr) < 0.003f &&
+            abs(glow - gl) < 0.003f &&
+            abs(glowSpread - gs) < 0.004f &&
+            (gl <= 0.005f || (abs(tx - cx) < 0.5f && abs(ty - cy) < 0.5f))
+    }
+
+    fun update(
+        ver: Long, rx: Float, ry: Float, cw: Float, ch: Float, isDark: Boolean, surfArgb: Int,
+        fr: Float, pr: Float, gl: Float, gs: Float, cx: Float, cy: Float,
+    ) {
+        hasFrame = true
+        contentVersion = ver
+        relX = rx; relY = ry; w = cw; h = ch
+        dark = isDark; surfaceColor = surfArgb
+        frost = fr; press = pr; glow = gl; glowSpread = gs; tx = cx; ty = cy
+    }
 }
 
 val LocalLiquidGlassBackdrop = compositionLocalOf<LiquidGlassBackdrop?> { null }
@@ -149,6 +196,7 @@ fun Modifier.liquidGlassBackdrop(
                     this@drawWithContent.drawContent()
                 }
                 backdrop.hasRecorded = true
+                backdrop.contentVersion++
                 drawLayer(backdrop.layer)
                 return@drawWithContent
             }
@@ -276,24 +324,24 @@ fun Modifier.liquidGlassSurface(
     val rawPressed = localPressed || (groupState?.pressed == true)
     val isPressedNow = rawPressed || pulseLatched
 
-    // 异相 X/Y 弹簧（复现 bilalgursen SPRINGS.hoverX zeta=0.42 与 hoverY zeta=0.34 的水滴果冻晃动）
+    // 异相 X/Y 弹簧（保留为 State<Float>，仅在 graphicsLayer / drawBehind 阶段读取，消除动画期间逐帧重组）
     val targetSwell = when {
         !isPressedNow -> 1f
         groupState != null && !clickable -> 1.045f
         !clickable -> swellPressScale.coerceAtMost(1.028f)
         else -> swellPressScale
     }
-    val swellX by animateFloatAsState(
+    val swellXState = animateFloatAsState(
         targetValue = targetSwell,
         animationSpec = spring(dampingRatio = 0.46f, stiffness = 440f),
         label = "lgSwellX",
     )
-    val swellY by animateFloatAsState(
+    val swellYState = animateFloatAsState(
         targetValue = targetSwell,
         animationSpec = spring(dampingRatio = 0.38f, stiffness = 280f),
         label = "lgSwellY",
     )
-    val pressAmt by animateFloatAsState(
+    val pressAmtState = animateFloatAsState(
         targetValue = if (isPressedNow) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.60f, stiffness = 460f),
         label = "lgPress",
@@ -406,6 +454,7 @@ fun Modifier.liquidGlassSurface(
     } else Modifier
 
     val lensLayer = if (LiquidGlass.supportsRealtimeRefraction) rememberGraphicsLayer() else null
+    val lensCache = remember { LensRenderCache() }
     val shader = remember {
         if (Build.VERSION.SDK_INT >= 33) {
             runCatching { RuntimeShader(LIQUID_GLASS_AGSL) }.getOrNull()
@@ -413,6 +462,7 @@ fun Modifier.liquidGlassSurface(
     }
 
     val cornerPx = cornerRadius?.let { with(density) { it.toPx() } } ?: -1f
+    val elevPx = with(density) { elevation.toPx() }
     val blurPx = blurRadiusDp * dpPx
     val glassTint = tintColor ?: if (c.dark) Color(0xFF28282C) else Color(0xFFFFFFFF)
     val effectiveFrost = when {
@@ -427,6 +477,8 @@ fun Modifier.liquidGlassSurface(
             runCatching { RenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP) }.getOrNull()
         } else null
     }
+    val ambShadow = if (tintColor != null) tintColor.copy(alpha = 0.28f) else Color.Black.copy(alpha = if (c.dark) 0.36f else 0.12f)
+    val spotShadow = if (tintColor != null) tintColor.copy(alpha = 0.38f) else Color.Black.copy(alpha = if (c.dark) 0.45f else 0.20f)
 
     this
         .onGloballyPositioned { coords ->
@@ -443,29 +495,27 @@ fun Modifier.liquidGlassSurface(
             } else Modifier
         )
         .graphicsLayer {
+            // 将位移、果冻缩放、阴影与圆角裁剪合并至单次 GPU RenderNode 图层
             val px = if (pulling) dragPullX else pullX.value
             val py = if (pulling) dragPullY else pullY.value
             val w = size.width.coerceAtLeast(1f)
             val h = size.height.coerceAtLeast(1f)
             val isSmall = maxOf(w, h) <= 72f * dpPx
             val maxStretch = if (isSmall) 0.18f else 0.10f
-            // 体积守恒拉伸（engine.ts:574）：拉长方向伸展，垂直方向按 1/√stretch 收细
             val sxPull = 1f + (abs(px) / w * 0.55f).coerceAtMost(maxStretch)
             val syPull = 1f + (abs(py) / h * 0.55f).coerceAtMost(maxStretch)
             val stretchX = sxPull / sqrt(syPull)
             val stretchY = syPull / sqrt(sxPull)
             translationX = px
             translationY = py
-            scaleX = swellX * stretchX
-            scaleY = swellY * stretchY
+            scaleX = swellXState.value * stretchX
+            scaleY = swellYState.value * stretchY
+            shadowElevation = elevPx + (2f + 4f * pressAmtState.value) * dpPx
+            this.shape = shape
+            clip = true
+            ambientShadowColor = ambShadow
+            spotShadowColor = spotShadow
         }
-        .shadow(
-            elevation = elevation + (if (isPressedNow) 6.dp else 2.dp),
-            shape = shape,
-            ambientColor = if (tintColor != null) tintColor.copy(alpha = 0.28f) else Color.Black.copy(alpha = if (c.dark) 0.36f else 0.12f),
-            spotColor = if (tintColor != null) tintColor.copy(alpha = 0.38f) else Color.Black.copy(alpha = if (c.dark) 0.45f else 0.20f),
-        )
-        .clip(shape)
         .drawBehind {
             val w = size.width
             val h = size.height
@@ -473,6 +523,7 @@ fun Modifier.liquidGlassSurface(
             val rad = if (cornerPx < 0f) min(w, h) * 0.5f else cornerPx.coerceAtMost(min(w, h) * 0.5f)
             val glowAmt = glowStrength.value
             val glowSpd = glowSpread.value
+            val pressAmt = pressAmtState.value
 
             val curPullX = if (pulling) dragPullX else pullX.value
             val curPullY = if (pulling) dragPullY else pullY.value
@@ -493,6 +544,15 @@ fun Modifier.liquidGlassSurface(
                 val tx = if (touchLocal.x >= 0f) touchLocal.x else w * 0.5f
                 val ty = if (touchLocal.y >= 0f) touchLocal.y else h * 0.5f
                 val surf = backdrop.surfaceColor
+                val surfArgb = surf.hashCode()
+                val contentVer = backdrop.contentVersion
+
+                if (com.memo.notes.core.GpuRenderer.enabled &&
+                    lensCache.matches(contentVer, relX, relY, w, h, c.dark, surfArgb, effectiveFrost, pressAmt, glowAmt, glowSpd, tx, ty)
+                ) {
+                    drawLayer(lensLayer)
+                    return@drawBehind
+                }
 
                 val ok = runCatching {
                     if (sig == Long.MIN_VALUE) return@runCatching
@@ -523,6 +583,7 @@ fun Modifier.liquidGlassSurface(
                             drawLayer(backdrop.layer)
                         }
                     }
+                    lensCache.update(contentVer, relX, relY, w, h, c.dark, surfArgb, effectiveFrost, pressAmt, glowAmt, glowSpd, tx, ty)
                     drawLayer(lensLayer)
                 }.isSuccess
 
@@ -696,9 +757,9 @@ half4 main(float2 fragCoord) {
     float depth = clamp(1.0 - h, 0.0, 1.0);
     float2 dir = normalize(float2(dx - dist, dy - dist) + float2(1e-5));
 
-    // 边缘向内折射 + 中心微距放大 + RGB 棱镜色散
+    // 边缘向内折射 + 中心微距放大 + RGB 棱镜色散（平坦内区跳过昂贵 pow 计算）
     float refractAmt = mix(34.0, 26.0, uPress);
-    float2 bend = -dir * refractAmt * pow(edge, 1.6);
+    float2 bend = edge > 0.001 ? (-dir * refractAmt * pow(edge, 1.6)) : float2(0.0);
     float mag = 0.032;
     float2 magLocal = local / (1.0 + mag * h);
     float2 basePx = center + (magLocal + bend) * unit;
