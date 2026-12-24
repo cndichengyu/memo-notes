@@ -184,6 +184,9 @@ function onKeydown(e: KeyboardEvent) {
 // FAQ 液态玻璃手风琴（默认展开第一条）
 const openFaqs = ref<string[]>(['size'])
 
+// 请开发者喝杯咖啡赞赏渠道（默认微信首选）
+const payChannel = ref<'wechat' | 'alipay'>('wechat')
+
 // 自动同步最新版本 + 国内多节点自动测速优选
 const version = ref(DEFAULT_VERSION)
 const apkName = ref(DEFAULT_APK_NAME)
@@ -844,6 +847,69 @@ onUnmounted(() => {
                 :tint="0.72"
                 :blur="8"
               />
+            </div>
+          </div>
+
+          <!-- 请开发者喝杯咖啡（微信首选 / 支付宝切换） -->
+          <div class="support-wrap" id="support">
+            <div class="refract-stage">
+              <div class="refract-ribbon" aria-hidden="true" />
+              <GlassCard class="support-glass-card" :blur="10" :tint="0.70">
+                <div class="support-grid">
+                  <div class="support-copy">
+                    <p class="kicker">独立开发 · 开源无广告</p>
+                    <h3>请开发者喝杯咖啡 ☕</h3>
+                    <p class="support-desc">
+                      备忘录（Memo Notes）由个人独立打磨并长期开源维护，默认纯本地离线、零广告零追踪，持续跟进富文本排版、液态玻璃手感与跨端同步体验。如果它让你的日常记录更加顺手舒心，欢迎随心请作者喝杯咖啡。
+                    </p>
+                    <div class="pay-seg" role="tablist" aria-label="选择赞赏方式">
+                      <button
+                        type="button"
+                        role="tab"
+                        class="pay-tab"
+                        :class="{ 'is-active is-wechat': payChannel === 'wechat' }"
+                        :aria-selected="payChannel === 'wechat'"
+                        @click="payChannel = 'wechat'"
+                      >
+                        微信支付（首选）
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        class="pay-tab"
+                        :class="{ 'is-active is-alipay': payChannel === 'alipay' }"
+                        :aria-selected="payChannel === 'alipay'"
+                        @click="payChannel = 'alipay'"
+                      >
+                        支付宝赞赏
+                      </button>
+                    </div>
+                    <p class="pay-note">
+                      {{ payChannel === 'wechat' ? '打开微信「扫一扫」即可随心赞赏，感谢每一份鼓励。' : '打开支付宝「扫一扫」即可随心赞赏，感谢每一份鼓励。' }}
+                    </p>
+                  </div>
+
+                  <div class="qr-stage">
+                    <div class="qr-card" :class="payChannel === 'wechat' ? 'qr-wechat' : 'qr-alipay'">
+                      <span class="qr-badge">
+                        {{ payChannel === 'wechat' ? '微信扫一扫 · 请喝咖啡' : '支付宝扫一扫 · 请喝咖啡' }}
+                      </span>
+                      <div class="qr-img-box">
+                        <img
+                          :src="payChannel === 'wechat' ? 'images/qr_wechat.png' : 'images/qr_alipay.png'"
+                          :alt="payChannel === 'wechat' ? '微信收款码' : '支付宝收款码'"
+                          width="196"
+                          height="196"
+                          loading="lazy"
+                        />
+                      </div>
+                      <span class="qr-hint">
+                        {{ payChannel === 'wechat' ? '打开微信「扫一扫」' : '打开支付宝「扫一扫」' }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </GlassCard>
             </div>
           </div>
         </div>

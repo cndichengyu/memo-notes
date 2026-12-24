@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -165,15 +166,40 @@ fun Icon(icon: ImageVector, tint: Color = LocalIos.current.label, size: Dp = 22.
     Image(icon, contentDescription = null, modifier = modifier.size(size), colorFilter = ColorFilter.tint(tint))
 }
 
-/** iOS 式按下缩放（无水波纹） */
+/** iOS 式按下缩放（无水波纹），可选支持长按触发 */
 @Composable
-fun Modifier.pressScale(enabled: Boolean = true, scale: Float = 0.9f, onClick: () -> Unit): Modifier {
-    val src = remember { MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    val s by animateFloatAsState(if (pressed) scale else 1f, spring(stiffness = 1200f), label = "press")
+fun Modifier.pressScale(
+    enabled: Boolean = true,
+    scale: Float = 0.9f,
+    onLongPress: (() -> Unit)? = null,
+    onClick: () -> Unit,
+): Modifier {
+    if (onLongPress == null) {
+        val src = remember { MutableInteractionSource() }
+        val pressed by src.collectIsPressedAsState()
+        val s by animateFloatAsState(if (pressed) scale else 1f, spring(stiffness = 1200f), label = "press")
+        return this
+            .graphicsLayer { scaleX = s; scaleY = s }
+            .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
+    }
+    var pressed by remember { mutableStateOf(false) }
+    val curClick by rememberUpdatedState(onClick)
+    val curLong by rememberUpdatedState(onLongPress)
+    val s by animateFloatAsState(if (pressed) scale else 1f, spring(stiffness = 1200f), label = "pressLp")
     return this
         .graphicsLayer { scaleX = s; scaleY = s }
-        .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
+        .pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            detectTapGestures(
+                onPress = {
+                    pressed = true
+                    tryAwaitRelease()
+                    pressed = false
+                },
+                onTap = { curClick() },
+                onLongPress = { curLong() },
+            )
+        }
 }
 
 // ============================================================ Liquid Glass 风格按钮
@@ -229,7 +255,15 @@ fun TintCircle(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 46.d
 }
 
 @Composable
-fun GlassPill(text: String, modifier: Modifier = Modifier, bold: Boolean = false, onClick: () -> Unit) {
+fun GlassPill(
+    text: String,
+    modifier: Modifier = Modifier,
+    bold: Boolean = false,
+    color: Color = LocalIos.current.label,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val c = LocalIos.current
     Box(
         modifier
             .height(46.dp)
@@ -238,12 +272,13 @@ fun GlassPill(text: String, modifier: Modifier = Modifier, bold: Boolean = false
                 frostStrength = 0.24f,
                 blurRadiusDp = 2.6f,
                 clickable = true,
+                enabled = enabled,
                 onClick = onClick,
             )
             .padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
     ) {
-        T(text, size = 17.sp, weight = if (bold) FontWeight.SemiBold else FontWeight.Medium)
+        T(text, size = 17.sp, weight = if (bold) FontWeight.SemiBold else FontWeight.Medium, color = if (enabled) color else c.tertiary)
     }
 }
 

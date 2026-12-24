@@ -2,7 +2,15 @@ package com.memo.notes.ui.notes
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -67,6 +75,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.memo.notes.NotesApp
 import com.memo.notes.data.FolderRef
@@ -74,11 +83,14 @@ import com.memo.notes.data.NoteSummary
 import com.memo.notes.data.NotesDb
 import com.memo.notes.data.SortOrder
 import com.memo.notes.doc.DocCodec
+import com.memo.notes.doc.MarkdownCodec
+import com.memo.notes.doc.NoteDoc
 import com.memo.notes.editor.AppFonts
 import com.memo.notes.editor.DocSpannable
 import com.memo.notes.security.PrivacyLock
 import com.memo.notes.security.SecureWindowEffect
 import com.memo.notes.ui.Dates
+import com.memo.notes.ui.Haptics
 import com.memo.notes.ui.LocalIsTop
 import com.memo.notes.ui.Navigator
 import com.memo.notes.ui.Route
@@ -92,7 +104,6 @@ import com.memo.notes.ui.components.Ic
 import com.memo.notes.ui.components.Icon
 import com.memo.notes.ui.components.IosAlert
 import com.memo.notes.ui.components.IosInlineMenu
-import com.memo.notes.ui.components.IosMenu
 import com.memo.notes.ui.components.IosSheet
 import com.memo.notes.ui.components.LargeTitle
 import com.memo.notes.ui.components.LockedPlaceholder
@@ -110,8 +121,11 @@ import com.memo.notes.ui.components.liquidGlassBackdrop
 import com.memo.notes.ui.components.rememberLiquidGlassBackdrop
 import com.memo.notes.ui.components.pressScale
 import com.memo.notes.ui.theme.LocalIos
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 private sealed interface Confirm {
     data class DeleteForever(val ids: List<Long>) : Confirm
@@ -146,11 +160,11 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var topMenu by remember { mutableStateOf(false) }
-    var rowMenu by remember { mutableStateOf<Pair<Long, IntOffset>?>(null) }
+    var batchMenu by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf<List<Long>?>(null) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     var showUnlock by remember { mutableStateOf(false) }
-    var pendingLockNoteId by remember { mutableStateOf<Long?>(null) }
+    var pendingLockNoteIds by remember { mutableStateOf<List<Long>?>(null) }
     val openKey = remember { mutableStateOf<Any?>(null) }
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
@@ -161,10 +175,10 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
         }
     }
 
-    BackHandler(enabled = isTop && (topMenu || rowMenu != null || searching || selecting)) {
+    BackHandler(enabled = isTop && (topMenu || batchMenu || searching || selecting)) {
         when {
             topMenu -> topMenu = false
-            rowMenu != null -> rowMenu = null
+            batchMenu -> batchMenu = false
             searching -> { searching = false; query = "" }
             else -> { selecting = false; selected.clear() }
         }
@@ -173,7 +187,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
     LaunchedEffect(isTop) {
         if (!isTop) {
             topMenu = false
-            rowMenu = null
+            batchMenu = false
         }
     }
 
@@ -181,8 +195,24 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val newFolderId = (ref as? FolderRef.Id)?.id ?: NotesDb.DEFAULT_FOLDER_ID
 
+    fun exitSelecting() {
+        selecting = false
+        batchMenu = false
+        selected.clear()
+    }
+
+    fun enterSelect(id: Long) {
+        Haptics.tick(context)
+        openKey.value = null
+        topMenu = false
+        batchMenu = false
+        selecting = true
+        if (id !in selected) selected.add(id)
+    }
+
     fun open(n: NoteSummary) {
         if (selecting) {
+            Haptics.tick(context)
             if (n.id in selected) selected.remove(n.id) else selected.add(n.id)
         } else nav.push(Route.Editor(n.id, n.folderId))
     }
@@ -196,7 +226,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                 } else if (PrivacyLock.isConfigured) {
                     scope.launch { repo.setLocked(n.id, true) }
                 } else {
-                    pendingLockNoteId = n.id
+                    pendingLockNoteIds = listOf(n.id)
                 }
             },
             trash = { n -> scope.launch { repo.trash(n.id) } },
@@ -238,7 +268,8 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
             gallery && !trash && list != null -> GalleryGrid(
                 title = title, notes = list, sort = sort, gridState = gridState,
                 topPad = statusTop + 62.dp, bottomPad = navBottom + 96.dp,
-                onOpen = ::open, selecting = selecting, selected = selected,
+                onOpen = ::open, onLongPress = { n -> enterSelect(n.id) },
+                selecting = selecting, selected = selected,
                 unlocked = unlocked,
             )
             else -> LazyColumn(
@@ -273,10 +304,8 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                                 sort = sort, trash = trash, showFolder = ref == FolderRef.All || isLockedVault,
                                 selecting = selecting, isSelected = n.id in selected,
                                 openKey = openKey, actions = actions,
-                                menuOpen = rowMenu?.first == n.id, menuAnchor = rowMenu?.second,
                                 onOpen = { open(n) },
-                                onMenu = { off -> rowMenu = n.id to off },
-                                onDismissMenu = { rowMenu = null },
+                                onLongPress = { enterSelect(n.id) },
                                 unlocked = unlocked,
                             )
                         }
@@ -287,17 +316,38 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
         }
 
         if (!(searching && query.isNotBlank())) {
+            val allIds = list.orEmpty().map { it.id }
+            val allSelected = allIds.isNotEmpty() && selected.size == allIds.size
             FloatingTopBar(
-                scrolled = scrolled,
-                smallTitle = title,
-                left = { GlassCircle(Ic.ChevronLeft) { nav.pop() } },
+                scrolled = scrolled || selecting,
+                smallTitle = if (selecting) {
+                    if (selected.isEmpty()) "选择备忘录" else "已选 ${selected.size} 项"
+                } else title,
+                left = {
+                    if (selecting) {
+                        GlassPill(
+                            text = if (allSelected) "取消全选" else "全选",
+                            enabled = allIds.isNotEmpty(),
+                        ) {
+                            Haptics.tick(context)
+                            if (allSelected) {
+                                selected.clear()
+                            } else {
+                                selected.clear()
+                                selected.addAll(allIds)
+                            }
+                        }
+                    } else {
+                        GlassCircle(Ic.ChevronLeft) { nav.pop() }
+                    }
+                },
                 right = {
                     if (selecting) {
-                        GlassPill("完成", bold = true) { selecting = false; selected.clear() }
+                        GlassPill("完成", bold = true) { exitSelecting() }
                     } else {
                         if (isLockedVault) {
                             GlassCircle(Ic.Unlock, tint = c.tint) {
-                                selecting = false; selected.clear()
+                                exitSelecting()
                                 searching = false; query = ""
                                 PrivacyLock.lockAll()
                             }
@@ -309,48 +359,128 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
             )
         }
 
-        if (selecting) {
-            Row(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                val ids = selected.toList()
-                if (trash) {
-                    GlassPill(if (ids.isEmpty()) "全部恢复" else "恢复") {
-                        val targets = ids.ifEmpty { list.orEmpty().map { it.id } }
-                        scope.launch { targets.forEach { repo.restore(it) } }
-                        selecting = false; selected.clear()
-                    }
-                    GlassPill(if (ids.isEmpty()) "全部删除" else "删除") {
-                        confirm = if (ids.isEmpty()) Confirm.EmptyTrash else Confirm.DeleteForever(ids)
-                    }
-                } else {
-                    GlassPill("移动") { if (ids.isNotEmpty()) moving = ids }
-                    GlassPill("删除") {
-                        if (ids.isNotEmpty()) {
-                            scope.launch { ids.forEach { repo.trash(it) } }
-                            selecting = false; selected.clear()
+        AnimatedContent(
+            targetState = selecting,
+            transitionSpec = {
+                (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 }) togetherWith
+                    (fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 2 })
+            },
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            label = "bottomBarMode",
+        ) { isSelMode ->
+            if (isSelMode) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = if (trash) Arrangement.SpaceBetween else Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val ids = selected.toList()
+                    val hasSel = ids.isNotEmpty()
+                    if (trash) {
+                        GlassPill(
+                            text = if (ids.isEmpty()) "全部恢复" else "恢复",
+                            enabled = !list.isNullOrEmpty(),
+                        ) {
+                            val targets = ids.ifEmpty { list.orEmpty().map { it.id } }
+                            scope.launch { targets.forEach { repo.restore(it) } }
+                            exitSelecting()
+                        }
+                        GlassPill(
+                            text = if (ids.isEmpty()) "全部删除" else "删除",
+                            color = c.destructive,
+                            enabled = !list.isNullOrEmpty(),
+                        ) {
+                            confirm = if (ids.isEmpty()) Confirm.EmptyTrash else Confirm.DeleteForever(ids)
+                        }
+                    } else {
+                        GlassPill(
+                            text = "移动",
+                            enabled = hasSel,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            if (hasSel) moving = ids
+                        }
+                        GlassPill(
+                            text = "分享",
+                            enabled = hasSel,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            if (hasSel) {
+                                val orderedIds = list.orEmpty().filter { it.id in ids }.map { it.id }.ifEmpty { ids }
+                                scope.launch { shareNotes(context, orderedIds) }
+                            }
+                        }
+                        GlassPill(
+                            text = "删除",
+                            color = c.destructive,
+                            enabled = hasSel,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            if (hasSel) {
+                                scope.launch { ids.forEach { repo.trash(it) } }
+                                exitSelecting()
+                            }
+                        }
+                        GlassCircle(Ic.Ellipsis, enabled = hasSel) {
+                            if (hasSel) batchMenu = !batchMenu
                         }
                     }
                 }
-            }
-        } else {
-            BottomSearchBar(
-                query = query,
-                onQuery = { query = it },
-                active = searching,
-                onActive = { searching = it },
-                modifier = Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding(),
-            ) {
-                if (!trash) GlassCircle(Ic.Compose, size = 50.dp) {
-                    nav.push(Route.Editor(null, newFolderId, initialLocked = isLockedVault))
+            } else {
+                BottomSearchBar(
+                    query = query,
+                    onQuery = { query = it },
+                    active = searching,
+                    onActive = { searching = it },
+                    modifier = Modifier.imePadding().navigationBarsPadding(),
+                ) {
+                    if (!trash) GlassCircle(Ic.Compose, size = 50.dp) {
+                        nav.push(Route.Editor(null, newFolderId, initialLocked = isLockedVault))
+                    }
                 }
             }
         }
+
+        val selectedNotes = list.orEmpty().filter { it.id in selected }
+        val allSelPinned = selectedNotes.isNotEmpty() && selectedNotes.all { it.pinned }
+        val allSelLocked = selectedNotes.isNotEmpty() && selectedNotes.all { it.locked }
+        IosInlineMenu(
+            visible = batchMenu && selecting && !trash && selectedNotes.isNotEmpty(),
+            alignment = Alignment.BottomEnd,
+            transformOrigin = TransformOrigin(0.92f, 1f),
+            modifier = Modifier.navigationBarsPadding().padding(bottom = 68.dp, end = 16.dp),
+            onDismiss = { batchMenu = false },
+            items = listOf(
+                MenuItem(
+                    title = if (allSelPinned) "取消置顶" else "置顶备忘录",
+                    icon = Ic.Pin,
+                ) {
+                    val targets = selected.toList()
+                    val pinTarget = !allSelPinned
+                    scope.launch { targets.forEach { repo.setPinned(it, pinTarget) } }
+                    exitSelecting()
+                },
+                MenuItem(
+                    title = if (allSelLocked) "移出隐私笔记" else "移入隐私笔记",
+                    icon = if (allSelLocked) Ic.Unlock else Ic.Lock,
+                ) {
+                    val targets = selected.toList()
+                    if (allSelLocked) {
+                        scope.launch { targets.forEach { repo.setLocked(it, false) } }
+                        exitSelecting()
+                    } else if (PrivacyLock.isConfigured) {
+                        scope.launch { targets.forEach { repo.setLocked(it, true) } }
+                        exitSelecting()
+                    } else {
+                        batchMenu = false
+                        pendingLockNoteIds = targets
+                    }
+                },
+            ),
+        )
 
         IosInlineMenu(
             visible = topMenu,
@@ -383,12 +513,13 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
         )
     }
 
-    pendingLockNoteId?.let { noteId ->
+    pendingLockNoteIds?.let { noteIds ->
         PrivacySetupSheet(
-            onDismiss = { pendingLockNoteId = null },
+            onDismiss = { pendingLockNoteIds = null },
             onConfigured = {
-                pendingLockNoteId = null
-                scope.launch { repo.setLocked(noteId, true) }
+                pendingLockNoteIds = null
+                scope.launch { noteIds.forEach { repo.setLocked(it, true) } }
+                exitSelecting()
             },
         )
     }
@@ -474,11 +605,8 @@ fun NoteRow(
     isSelected: Boolean,
     openKey: MutableState<Any?>,
     actions: NoteActions,
-    menuOpen: Boolean,
-    menuAnchor: IntOffset?,
     onOpen: () -> Unit,
-    onMenu: (IntOffset) -> Unit,
-    onDismissMenu: () -> Unit,
+    onLongPress: () -> Unit,
     highlight: String? = null,
     interactiveActions: Boolean = true,
     unlocked: Boolean = PrivacyLock.unlocked,
@@ -506,7 +634,7 @@ fun NoteRow(
                 first = first, last = last,
                 separatorStart = if (selecting) 56.dp else 20.dp,
                 onClick = onOpen,
-                onLongPress = if (selecting || !interactiveActions) null else { o -> onMenu(IntOffset(o.x.toInt(), o.y.toInt())) },
+                onLongPress = if (selecting || !interactiveActions) null else ({ _ -> onLongPress() }),
             ) {
                 if (selecting) {
                     Box(
@@ -565,28 +693,6 @@ fun NoteRow(
                     Thumb(n.thumb, Modifier.size(48.dp))
                 }
             }
-        }
-        if (menuOpen && menuAnchor != null) {
-            IosMenu(
-                anchor = menuAnchor,
-                onDismiss = onDismissMenu,
-                items = if (trash) listOf(
-                    MenuItem("恢复", Ic.Restore) { actions.restore(n) },
-                    MenuItem("永久删除", Ic.Trash, destructive = true) { actions.deleteForever(n) },
-                ) else buildList {
-                    add(MenuItem(if (n.pinned) "取消置顶备忘录" else "置顶备忘录", Ic.Pin) { actions.pin(n) })
-                    if (!concealed) add(MenuItem("共享备忘录", Ic.Share) { actions.share(n) })
-                    add(
-                        MenuItem(
-                            title = if (n.locked) "移出隐私笔记" else "移入隐私笔记",
-                            icon = if (n.locked) Ic.Unlock else Ic.Lock,
-                        ) { actions.toggleLock(n) }
-                    )
-                    add(MenuItem("移动", Ic.MoveFolder) { actions.move(n) })
-                    add(null)
-                    add(MenuItem("删除", Ic.Trash, destructive = true) { actions.trash(n) })
-                },
-            )
         }
     }
 }
@@ -655,8 +761,8 @@ fun SearchResults(query: String, ref: FolderRef, nav: Navigator, padding: Paddin
                 NoteRow(
                     n = n, first = i == 0, last = i == list.lastIndex, sort = SortOrder.MODIFIED,
                     trash = n.deleted != null, showFolder = true, selecting = false, isSelected = false,
-                    openKey = openKey, actions = noop, menuOpen = false, menuAnchor = null,
-                    onOpen = { nav.push(Route.Editor(n.id, n.folderId)) }, onMenu = {}, onDismissMenu = {},
+                    openKey = openKey, actions = noop,
+                    onOpen = { nav.push(Route.Editor(n.id, n.folderId)) }, onLongPress = {},
                     highlight = query, interactiveActions = false,
                 )
             }
@@ -675,6 +781,7 @@ private fun GalleryGrid(
     topPad: Dp,
     bottomPad: Dp,
     onOpen: (NoteSummary) -> Unit,
+    onLongPress: (NoteSummary) -> Unit,
     selecting: Boolean,
     selected: List<Long>,
     unlocked: Boolean,
@@ -694,14 +801,20 @@ private fun GalleryGrid(
         items(notes, key = { it.id }) { n ->
             val sel = selecting && n.id in selected
             val concealed = n.locked && !unlocked
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.pressScale(scale = 0.96f) { onOpen(n) }) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.pressScale(
+                    scale = 0.96f,
+                    onLongPress = if (selecting) null else ({ onLongPress(n) }),
+                ) { onOpen(n) },
+            ) {
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(0.82f)
                         .clip(RoundedCornerShape(14.dp))
                         .background(c.card)
-                        .border(if (sel) 3.dp else 0.5.dp, if (sel) c.tint else c.separator, RoundedCornerShape(14.dp))
+                        .border(if (sel) 2.5.dp else 0.5.dp, if (sel) c.tint else c.separator, RoundedCornerShape(14.dp))
                 ) {
                     if (concealed) {
                         Column(
@@ -723,6 +836,24 @@ private fun GalleryGrid(
                         }
                     }
                     if (n.pinned) Icon(Ic.PinFill, c.tint, 16.dp, Modifier.align(Alignment.TopEnd).padding(6.dp))
+                    if (selecting) {
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(8.dp)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .then(
+                                    if (sel) Modifier.background(c.tint)
+                                    else Modifier
+                                        .background(c.card.copy(alpha = 0.85f))
+                                        .border(1.5.dp, c.tertiary, CircleShape)
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (sel) Icon(Ic.Check, c.onTint, 14.dp)
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 T(if (concealed) "隐私备忘录" else n.title.ifEmpty { "新备忘录" }, size = 13.sp, weight = FontWeight.SemiBold, maxLines = 1, align = TextAlign.Center)
@@ -772,17 +903,72 @@ fun MoveSheet(currentFolder: Long?, onDismiss: () -> Unit, onPick: (Long) -> Uni
 }
 
 suspend fun shareNote(context: Context, id: Long) {
-    val rec = NotesApp.instance.repo.load(id) ?: return
-    if (rec.locked && !PrivacyLock.unlocked) return
-    val doc = DocCodec.decode(rec.body)
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, DocSpannable.toShareText(doc))
-        putExtra(Intent.EXTRA_HTML_TEXT, DocSpannable.toShareHtml(doc))
+    shareNotes(context, listOf(id))
+}
+
+/** 支持单篇与多选合并分享（文本 + 富文本 HTML；超大批量自动降级为 Markdown 文件避免 IPC 溢出） */
+suspend fun shareNotes(context: Context, ids: List<Long>) {
+    if (ids.isEmpty()) return
+    val repo = NotesApp.instance.repo
+    val docs = ArrayList<NoteDoc>(ids.size)
+    for (id in ids) {
+        val rec = repo.load(id) ?: continue
+        if (rec.locked && !PrivacyLock.unlocked) continue
+        docs += DocCodec.decode(rec.body)
     }
-    runCatching {
-        context.startActivity(Intent.createChooser(send, "共享备忘录").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    if (docs.isEmpty()) {
+        Toast.makeText(context, "当前所选备忘录无法分享", Toast.LENGTH_SHORT).show()
+        return
     }
-    Unit
+    if (docs.size == 1) {
+        val doc = docs.first()
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, DocSpannable.toShareText(doc))
+            putExtra(Intent.EXTRA_HTML_TEXT, DocSpannable.toShareHtml(doc))
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(send, "共享备忘录").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        return
+    }
+
+    val plainJoined = docs.joinToString("\n\n──────────\n\n") { DocSpannable.toShareText(it).trimEnd() }
+    val htmlJoined = docs.joinToString("<hr/>") { DocSpannable.toShareHtml(it) }
+    val totalBytes = plainJoined.toByteArray(Charsets.UTF_8).size + htmlJoined.toByteArray(Charsets.UTF_8).size
+
+    if (totalBytes <= 200 * 1024) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "备忘录（共 ${docs.size} 篇）")
+            putExtra(Intent.EXTRA_TEXT, plainJoined)
+            putExtra(Intent.EXTRA_HTML_TEXT, htmlJoined)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(send, "分享 ${docs.size} 篇备忘录").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    } else {
+        // 超大批量导出为标准 Markdown 文件，规避 Android Binder 传输上限
+        val mdFile = withContext(Dispatchers.IO) {
+            val dir = File(context.applicationContext.cacheDir, "shares").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() }
+            val out = File(dir, "备忘录导出_${docs.size}篇.md")
+            val content = docs.joinToString("\n\n---\n\n") { MarkdownCodec.encode(it).trimEnd() } + "\n"
+            out.writeText(content, Charsets.UTF_8)
+            out
+        }
+        val uri = runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.files", mdFile)
+        }.getOrNull() ?: return
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/markdown"
+            putExtra(Intent.EXTRA_SUBJECT, "备忘录（共 ${docs.size} 篇）")
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(send, "分享 ${docs.size} 篇备忘录").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
 }
 

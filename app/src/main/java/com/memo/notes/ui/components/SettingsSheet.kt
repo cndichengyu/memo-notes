@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -23,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,6 +42,7 @@ import com.memo.notes.update.UpdateState
 import kotlinx.coroutines.launch
 
 private sealed interface SettingsSubDialog {
+    data object Donate : SettingsSubDialog
     data object WebDav : SettingsSubDialog
     data object Update : SettingsSubDialog
     data object SetupPrivacy : SettingsSubDialog
@@ -95,6 +98,36 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 T("备忘录 Memo 2026 😀❤️🎉👍🏻📝", size = 18.sp, weight = FontWeight.SemiBold)
                 Spacer(Modifier.height(2.dp))
                 T("切换字体与表情后会立即生效，无需重启应用。", size = 13.sp, color = c.secondary)
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // 苹果风格「请开发者喝杯咖啡」入口卡片
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .pressScale(scale = 0.98f) { sub = SettingsSubDialog.Donate }
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(c.card)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(if (c.dark) Color(0xFF332619) else Color(0xFFFFF3E4)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    T("☕", size = 21.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    T("请开发者喝杯咖啡", size = 16.sp, weight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(2.dp))
+                    T("微信 / 支付宝随心赞赏，助力持续打磨", size = 12.5.sp, color = c.secondary)
+                }
+                Icon(Ic.ChevronRight, c.tertiary, 15.dp)
             }
 
             // 外观质感（Liquid Glass）
@@ -498,6 +531,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
 
     when (val s = sub) {
         null -> Unit
+        SettingsSubDialog.Donate -> DonateCoffeeSheet(onDismiss = { sub = null })
         SettingsSubDialog.WebDav -> WebDavSheet(onDismiss = { sub = null })
         SettingsSubDialog.Update -> UpdateSheet(onDismiss = { sub = null })
         SettingsSubDialog.SetupPrivacy -> PrivacySetupSheet(

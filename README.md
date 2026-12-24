@@ -30,11 +30,11 @@
 
 官网与应用内更新均内置**国内多节点自动测速 + 4 线程分片高速下载**，国内用户推荐优先使用下方高速加速线路（或前往 [官网](https://cndichengyu.github.io/memo-notes/) 自动测速下载）：
 
-- **[国内高速线路 1（推荐）](https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk)**
-- **[国内高速线路 2](https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk)**
-- **[国内高速线路 3](https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk)**
-- **[国内高速线路 4](https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk)**
-- **[GitHub 官方直链 (memo-notes-v1.6.0.apk)](https://github.com/cndichengyu/memo-notes/releases/download/v1.6.0/memo-notes-v1.6.0.apk)** · [查看全部 Releases 版本](https://github.com/cndichengyu/memo-notes/releases/latest)
+- **[国内高速线路 1（推荐）](https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk)**
+- **[国内高速线路 2](https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk)**
+- **[国内高速线路 3](https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk)**
+- **[国内高速线路 4](https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk)**
+- **[GitHub 官方直链 (memo-notes-v1.6.1.apk)](https://github.com/cndichengyu/memo-notes/releases/download/v1.6.1/memo-notes-v1.6.1.apk)** · [查看全部 Releases 版本](https://github.com/cndichengyu/memo-notes/releases/latest)
 
 - **系统要求**：Android 8.0（API 26）及以上
 - **字体与表情**：内置字体与 Fluent 渐变表情依赖 Android 10（API 29）的自定义字体回退接口，应用内支持随时切换为系统自带字体或系统自带表情；Android 8 / 9 设备自动使用系统默认样式
@@ -98,7 +98,7 @@
 - **清爽高效的组织方式**
   - 自定义文件夹新建、重命名与删除，支持置顶备忘录
   - 列表按时间自动分组（置顶 / 今天 / 昨天 / 前 7 天 / 前 30 天 / 按月），支持列表与画廊双视图切换
-  - 支持按编辑日期、创建日期、标题排序；支持左滑快捷移动 / 删除、批量多选管理
+  - 支持按编辑日期、创建日期、标题排序；支持左滑快捷置顶 / 移动 / 删除；列表与画廊双视图均支持**长按直接进入多选模式**，可一键全选、批量移动、删除、置顶、移入隐私笔记，或将多篇备忘录智能合并分享（含富文本 HTML，超大批量自动导出为标准 Markdown 文件）
   - 内置「最近删除」回收站，30 天后自动清理，并自动回收未引用的附件图片
   - 全文搜索实时高亮匹配关键词，支持将备忘录作为纯文本分享到其他应用
 - **WebDAV 双向云同步（可选 · 原生无损 / 开放 Markdown 双模式）**
@@ -212,6 +212,27 @@ source tools/env.sh
   - **Inter** — 遵循 [SIL Open Font License 1.1](app/src/main/assets/fonts/LICENSE-Inter.txt)
   - **Fluent Emoji Color** — 基于 [microsoft/fluentui-emoji](https://github.com/microsoft/fluentui-emoji)，遵循 [MIT License](app/src/main/assets/emoji/LICENSE-fluentui-emoji.txt)
   - **Liquid Glass 光学与物理参数** — 参照 [bilalgursen/liquid-glass](https://github.com/bilalgursen/liquid-glass)（MIT License）移植并面向 Android 原生渲染管线适配
+
+---
+
+## 请开发者喝杯咖啡 ☕
+
+完全免费、开源、默认纯本地离线、无任何广告。如果「备忘录」让你的日常记录更加顺手舒心，欢迎随心请开发者喝杯咖啡（应用内「设置 → 请开发者喝杯咖啡」也支持一键保存高清收款码到相册）：
+
+<p align="center">
+  <table>
+    <tr>
+      <td align="center" width="220">
+        <img src="docs/images/qr_wechat.png" width="180" alt="微信支付（首选）" /><br/>
+        <strong>微信支付（首选）</strong>
+      </td>
+      <td align="center" width="220">
+        <img src="docs/images/qr_alipay.png" width="180" alt="支付宝" /><br/>
+        <strong>支付宝</strong>
+      </td>
+    </tr>
+  </table>
+</p>
 
 ---
 
