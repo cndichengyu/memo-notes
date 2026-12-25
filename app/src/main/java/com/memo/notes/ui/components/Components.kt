@@ -26,6 +26,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -993,16 +994,20 @@ fun IosSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit)
                 com.memo.notes.core.GpuRenderer.applyToDialogWindow(it, dialogCtx)
             }
         }
-        Box(
+        BoxWithConstraints(
             Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) { detectTapGestures { onDismiss() } },
             contentAlignment = Alignment.BottomCenter,
         ) {
-            val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+            val wide = maxWidth >= 600.dp
+            val sheetShape = if (wide) RoundedCornerShape(28.dp) else RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
             Column(
                 Modifier
-                    .fillMaxWidth()
+                    .then(
+                        if (wide) Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp)
+                        else Modifier.fillMaxWidth()
+                    )
                     .graphicsLayer { translationY = size.height * offset.value }
                     .clip(sheetShape)
                     .background(if (c.dark) Color(0xFF121214) else c.groupedBg)

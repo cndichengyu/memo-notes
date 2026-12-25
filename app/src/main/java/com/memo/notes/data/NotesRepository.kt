@@ -21,7 +21,8 @@ import java.util.UUID
  * 所有数据库读写都在 IO 线程。写入后递增 [version]，各个查询 Flow 自动刷新。
  */
 class NotesRepository(context: Context) {
-    private val helper = NotesDb(context)
+    private val appContext = context.applicationContext
+    private val helper = NotesDb(appContext)
     private val db get() = helper.writableDatabase
     private val version = MutableStateFlow(0L)
 
@@ -32,6 +33,7 @@ class NotesRepository(context: Context) {
     private fun bump(local: Boolean = true) {
         version.value = version.value + 1
         if (local) onLocalMutation?.invoke()
+        com.memo.notes.widget.MemoWidgetUpdater.scheduleRefresh(appContext)
     }
 
     // ---------------------------------------------------------------- 查询
@@ -458,6 +460,81 @@ class NotesRepository(context: Context) {
     }
 
     fun encode(doc: NoteDoc): ByteArray = DocCodec.encode(doc)
+
+    // ---------------------------------------------------------------- 桌面小组件专用安全只读查询（严格过滤隐私与回收站）
+
+    data class WidgetFolderHeader(val resolvedFolderId: Long, val name: String, val count: Int)
+
+    data class WidgetSingleNote(
+        val id: Long,
+        val folderId: Long,
+        val title: String,
+        val body: ByteArray?,
+        val modified: Long,
+        val pinned: Boolean,
+        val folderName: String?,
+    )
+
+    fun queryWidgetFolders(): List<Folder> = queryFolders().folders
+
+    fun queryWidgetFolderHeader(folderId: Long): WidgetFolderHeader {
+        val st = queryFolders()
+        if (folderId <= 0L) {
+            return WidgetFolderHeader(-1L, "全部备忘录", st.total)
+        }
+        val match = st.folders.firstOrNull { it.id == folderId }
+        return if (match != null) {
+            WidgetFolderHeader(match.id, match.name, match.count)
+        } else {
+            WidgetFolderHeader(-1L, "全部备忘录", st.total)
+        }
+    }
+
+    fun queryWidgetNotes(folderId: Long, limit: Int = 25): List<NoteSummary> {
+        val where = if (folderId > 0L) {
+            "n.deleted IS NULL AND n.locked = 0 AND n.folder_id = ?"
+        } else {
+            "n.deleted IS NULL AND n.locked = 0"
+        }
+        val args = if (folderId > 0L) arrayOf(folderId.toString()) else null
+        val sql = """SELECT n.id, n.folder_id, n.title, n.snippet, n.created, n.modified, n.pinned, n.thumb, n.deleted, f.name, n.locked
+            FROM notes n LEFT JOIN folders f ON f.id = n.folder_id
+            WHERE $where ORDER BY n.pinned DESC, n.modified DESC LIMIT $limit"""
+        val out = ArrayList<NoteSummary>()
+        db.rawQuery(sql, args).use { c ->
+            while (c.moveToNext()) out += c.toSummary()
+        }
+        return out
+    }
+
+    fun queryWidgetSingleNote(noteId: Long): WidgetSingleNote? {
+        val sql: String
+        val args: Array<String>?
+        if (noteId > 0L) {
+            sql = """SELECT n.id, n.folder_id, n.title, n.body, n.modified, n.pinned, f.name
+                FROM notes n LEFT JOIN folders f ON f.id = n.folder_id
+                WHERE n.id = ? AND n.deleted IS NULL AND n.locked = 0 LIMIT 1"""
+            args = arrayOf(noteId.toString())
+        } else {
+            sql = """SELECT n.id, n.folder_id, n.title, n.body, n.modified, n.pinned, f.name
+                FROM notes n LEFT JOIN folders f ON f.id = n.folder_id
+                WHERE n.deleted IS NULL AND n.locked = 0
+                ORDER BY n.pinned DESC, n.modified DESC LIMIT 1"""
+            args = null
+        }
+        return db.rawQuery(sql, args).use { c ->
+            if (!c.moveToFirst()) null
+            else WidgetSingleNote(
+                id = c.getLong(0),
+                folderId = c.getLong(1),
+                title = c.getString(2),
+                body = c.getBlob(3),
+                modified = c.getLong(4),
+                pinned = c.getInt(5) != 0,
+                folderName = c.getStringOrNull(6),
+            )
+        }
+    }
 
     // ---------------------------------------------------------------- WebDAV 同步专用读写
 

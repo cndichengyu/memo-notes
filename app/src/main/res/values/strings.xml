@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">备忘录</string>
+    <string name="widget_list_name">备忘录列表</string>
+    <string name="widget_list_desc">在桌面浏览文件夹中的最新备忘录，一键新建或直达编辑</string>
+    <string name="widget_single_name">快速便签</string>
+    <string name="widget_single_desc">在桌面常驻展示一篇备忘录或清单内容，点击快速编辑</string>
 </resources>

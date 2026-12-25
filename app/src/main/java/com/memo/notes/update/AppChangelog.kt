@@ -34,24 +34,24 @@ object AppChangelog {
     private const val KEY_OTA_TITLE = "changelog_ota_title"
     private const val KEY_OTA_NOTES = "changelog_ota_notes"
 
-    private const val BUILTIN_VERSION = "1.7.0"
-    private const val BUILTIN_HEADLINE = "GPU 高帧率渲染加速、多线程引擎与更新提醒"
+    private const val BUILTIN_VERSION = "1.8.0"
+    private const val BUILTIN_HEADLINE = "桌面小组件、平板横屏多栏与编辑器排版修复"
     private val BUILTIN_HIGHLIGHTS = listOf(
         ChangeHighlight(
-            title = "GPU 硬件渲染与 120Hz 原生高刷适配",
-            detail = "全局自动启用硬件加速与 Android 原生高刷接口（支持 90/120/144Hz 与触控高刷拉升）；页面转场采用 GPU 离屏纹理合成，列表滑动、左滑操作与手绘画板增量图层流畅不掉帧。",
+            title = "全新 iOS 风格桌面小组件",
+            detail = "新增「备忘录列表（4×2）」与「快速便签（2×2）」两款可自由缩放桌面小组件，自动适配深浅色模式与数据实时刷新，支持选择文件夹或固定单篇备忘录、一键新建与直达编辑（严格隐藏隐私笔记）。",
         ),
         ChangeHighlight(
-            title = "Liquid Glass 着色器帧缓存与硬件位图",
-            detail = "液态玻璃新增 GPU 透镜帧缓存与零重组动画读取，图片与画廊缩略图采用 API 28+ GPU 硬件位图多核解码并支持首屏异步预取。",
+            title = "平板横屏与折叠屏多栏自适应",
+            detail = "大屏横屏自动切换为 iPadOS 风格三栏（文件夹 + 列表 + 实时编辑）与双栏分屏布局，支持侧栏折叠与全屏专注写作，正文居中舒适行宽，横竖屏旋转无缝保留草稿。",
         ),
         ChangeHighlight(
-            title = "全链路多线程调度，消除主线程卡顿",
-            detail = "字体并行映射、WebDAV 密钥异步加载、日期零分配分组、单事务批量管理与多选分享全面迁至多核后台线程池，操作跟手丝滑。",
+            title = "修复空白清单行换行格式消失",
+            detail = "在无文字的空白清单项上按回车换行时，保留原空白清单格并延续清单格式（与苹果备忘录一致），需要退出清单时按退格键或点击清单按钮即可。",
         ),
         ChangeHighlight(
-            title = "更新后自动展示更新内容与赞赏支持",
-            detail = "每次升级后首次打开自动弹窗展示本次更新亮点与请喝咖啡入口，随时也可在「设置 → 应用更新」回顾本版更新说明。",
+            title = "彻底修复修改首行小标题后文字重叠",
+            detail = "根治连续输入多行文字后将第一行修改为小标题 / 标题时，下方两行文字因布局缓存滞留导致的重叠或错位问题。",
         ),
     )
 

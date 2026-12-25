@@ -133,7 +133,7 @@ class Navigator {
         entries.add(NavEntry(r, initialOffset = 0f))
     }
 
-    /** 接收外部分享后直达新备忘录（忽略瞬时转场锁，支持冷启动与热启动） */
+    /** 接收外部分享或桌面小组件直达指定备忘录（忽略瞬时转场锁，支持冷启动与热启动） */
     fun openSharedNote(r: Route.Editor) {
         val topRoute = entries.lastOrNull()?.route
         if (topRoute is Route.Editor) {
@@ -145,6 +145,15 @@ class Navigator {
             entries.add(NavEntry(r, initialOffset = 0f))
             busy = false
         }
+    }
+
+    /** 桌面小组件点击文件夹顶栏直达对应文件夹列表 */
+    fun openFolder(r: Route.Notes) {
+        val oldRoutes = entries.drop(1).map { it.route }
+        while (entries.size > 1) entries.removeAt(entries.lastIndex)
+        oldRoutes.forEach(onRemoved)
+        entries.add(NavEntry(r, initialOffset = 0f))
+        busy = false
     }
 
     internal fun finishPop(entry: NavEntry) {

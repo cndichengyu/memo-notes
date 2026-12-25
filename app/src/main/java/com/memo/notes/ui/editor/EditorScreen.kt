@@ -29,6 +29,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -46,6 +47,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -131,7 +133,16 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EditorScreen(route: Route.Editor, nav: Navigator) {
+fun EditorScreen(
+    route: Route.Editor,
+    nav: Navigator,
+    embedded: Boolean = false,
+    focusModeActive: Boolean = false,
+    onToggleFocusMode: (() -> Unit)? = null,
+    onNoteIdAssigned: ((Long) -> Unit)? = null,
+    onTrashed: (() -> Unit)? = null,
+    onNewNote: ((Long, Boolean) -> Unit)? = null,
+) {
     val c = LocalIos.current
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -140,7 +151,12 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
     val dark = isSystemInDarkTheme()
     val fontVersion = AppFonts.configVersion
     val isTop = LocalIsTop.current
-    val controller = remember(route.token) { EditorController(route) }
+    val controller = remember(route.token) {
+        EditorController(route).also { it.onNoteIdAssigned = onNoteIdAssigned }
+    }
+    LaunchedEffect(controller, onNoteIdAssigned) {
+        controller.onNoteIdAssigned = onNoteIdAssigned
+    }
 
     val lockedGate = controller.locked && !PrivacyLock.unlocked
     SecureWindowEffect(enabled = controller.locked && PrivacyLock.unlocked)
@@ -341,13 +357,18 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
     }
 
     ProvideLiquidGlassBackdrop(backdrop) {
-    Box(Modifier.fillMaxSize().background(c.editorBg)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(c.editorBg)) {
+        // 平板大屏/专注全屏写作时居中保持舒适行宽（约 740dp），避免文字横拉满屏
+        val editorSidePadPx = with(density) {
+            val extra = ((maxWidth - 740.dp) / 2f).coerceAtLeast(0.dp)
+            (20.dp + extra).roundToPx()
+        }
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.fillMaxSize().liquidGlassBackdrop(backdrop, c.editorBg)) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize().clipToBounds(),
-                        factory = { ctx -> buildEditorViews(ctx, controller, EditorTheme(ctx, dark, fontVersion), statusTopPx) },
+                        factory = { ctx -> buildEditorViews(ctx, controller, EditorTheme(ctx, dark, fontVersion), statusTopPx, editorSidePadPx) },
                         update = { v ->
                             val header = (v as NestedScrollView).findViewWithTag<TextView>("header")
                             val lp = header.layoutParams as LinearLayout.LayoutParams
@@ -355,6 +376,10 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                             if (lp.topMargin != want) {
                                 lp.topMargin = want
                                 header.layoutParams = lp
+                            }
+                            val ed = controller.editor
+                            if (ed != null && (ed.paddingLeft != editorSidePadPx || ed.paddingRight != editorSidePadPx)) {
+                                ed.setPadding(editorSidePadPx, ed.paddingTop, editorSidePadPx, ed.paddingBottom)
                             }
                         },
                     )
@@ -385,13 +410,22 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                     smallTitle = null,
                     background = c.editorBg,
                     left = {
-                        GlassCircle(Ic.ChevronLeft) {
-                            holdTrayForImeSwitch = false
-                            panelOpen = false
-                            attachMenu = false
-                            moreMenu = false
-                            controller.endEditing(context)
-                            nav.pop()
+                        if (embedded) {
+                            if (onToggleFocusMode != null) {
+                                GlassCircle(
+                                    icon = Ic.Sidebar,
+                                    tint = if (focusModeActive) c.tint else c.label,
+                                ) { onToggleFocusMode() }
+                            }
+                        } else {
+                            GlassCircle(Ic.ChevronLeft) {
+                                holdTrayForImeSwitch = false
+                                panelOpen = false
+                                attachMenu = false
+                                moreMenu = false
+                                controller.endEditing(context)
+                                nav.pop()
+                            }
                         }
                     },
                     right = {
@@ -525,7 +559,8 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                                 attachMenu = false
                                 moreMenu = false
                                 controller.endEditing(context)
-                                nav.replaceTop(Route.Editor(null, controller.folderId, initialLocked = controller.locked))
+                                if (onNewNote != null) onNewNote(controller.folderId, controller.locked)
+                                else nav.replaceTop(Route.Editor(null, controller.folderId, initialLocked = controller.locked))
                             }
                         }
                     }
@@ -618,7 +653,11 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                             }
                         },
                         null,
-                        MenuItem("删除", Ic.Trash, destructive = true) { controller.trash { nav.pop() } },
+                        MenuItem("删除", Ic.Trash, destructive = true) {
+                            controller.trash {
+                                if (onTrashed != null) onTrashed() else nav.pop()
+                            }
+                        },
                     ),
                 )
             }
@@ -638,6 +677,7 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
                         val panelH = with(density) { targetPanelPx.toDp() }
                         Box(
                             Modifier
+                                .widthIn(max = 680.dp)
                                 .fillMaxWidth()
                                 .height(panelH)
                                 .graphicsLayer {
@@ -709,7 +749,13 @@ fun EditorScreen(route: Route.Editor, nav: Navigator) {
     }
 }
 
-private fun buildEditorViews(ctx: android.content.Context, controller: EditorController, theme: EditorTheme, statusTopPx: Int): View {
+private fun buildEditorViews(
+    ctx: android.content.Context,
+    controller: EditorController,
+    theme: EditorTheme,
+    statusTopPx: Int,
+    sidePadPx: Int,
+): View {
     val dp = ctx.resources.displayMetrics.density
     val scroll = EditorScrollView(ctx).apply {
         isVerticalScrollBarEnabled = false
@@ -730,7 +776,7 @@ private fun buildEditorViews(ctx: android.content.Context, controller: EditorCon
         typeface = theme.regular
     }
     val editor = RichEditText(ctx, theme, NotesApp.instance.attachments.dir).apply {
-        setPadding((20 * dp).toInt(), (4 * dp).toInt(), (20 * dp).toInt(), (160 * dp).toInt())
+        setPadding(sidePadPx, (4 * dp).toInt(), sidePadPx, (160 * dp).toInt())
         GpuRenderer.applyToView(this)
     }
     column.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -757,6 +803,7 @@ private fun AccessoryBar(
 ) {
     Row(
         modifier
+            .widthIn(max = 680.dp)
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

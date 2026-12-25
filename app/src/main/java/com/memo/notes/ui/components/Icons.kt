@@ -457,4 +457,22 @@ object Ic {
         arcTo(1.8f, 1.8f, 0f, false, false, 19.2f, 18.2f)
         lineTo(19.2f, 16.5f)
     }
+
+    /** iPadOS 备忘录侧栏展开/收起图标（sidebar.left） */
+    val Sidebar = icon("sidebar", 1.7f) {
+        moveTo(4.8f, 5f)
+        lineTo(19.2f, 5f)
+        arcTo(1.8f, 1.8f, 0f, false, true, 21f, 6.8f)
+        lineTo(21f, 17.2f)
+        arcTo(1.8f, 1.8f, 0f, false, true, 19.2f, 19f)
+        lineTo(4.8f, 19f)
+        arcTo(1.8f, 1.8f, 0f, false, true, 3f, 17.2f)
+        lineTo(3f, 6.8f)
+        arcTo(1.8f, 1.8f, 0f, false, true, 4.8f, 5f)
+        close()
+        moveTo(9.2f, 5f); lineTo(9.2f, 19f)
+        moveTo(5.6f, 8.8f); lineTo(7.1f, 8.8f)
+        moveTo(5.6f, 11.8f); lineTo(7.1f, 11.8f)
+        moveTo(5.6f, 14.8f); lineTo(7.1f, 14.8f)
+    }
 }

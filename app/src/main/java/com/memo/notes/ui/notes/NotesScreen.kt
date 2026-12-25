@@ -137,7 +137,17 @@ private sealed interface Confirm {
 }
 
 @Composable
-fun NotesScreen(route: Route.Notes, nav: Navigator) {
+fun NotesScreen(
+    route: Route.Notes,
+    nav: Navigator,
+    embedded: Boolean = false,
+    activeNoteId: Long? = null,
+    showSidebarToggle: Boolean = false,
+    onToggleSidebar: (() -> Unit)? = null,
+    onBackToFolders: (() -> Unit)? = null,
+    onOpenNote: ((NoteSummary) -> Unit)? = null,
+    onComposeNote: ((Long, Boolean) -> Unit)? = null,
+) {
     val c = LocalIos.current
     val app = NotesApp.instance
     val repo = app.repo
@@ -250,6 +260,8 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
         if (selecting) {
             Haptics.tick(context)
             if (selected.containsKey(n.id)) selected.remove(n.id) else selected[n.id] = true
+        } else if (onOpenNote != null) {
+            onOpenNote(n)
         } else nav.push(Route.Editor(n.id, n.folderId))
     }
 
@@ -294,18 +306,37 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
             FloatingTopBar(
                 scrolled = false,
                 smallTitle = null,
-                left = { GlassCircle(Ic.ChevronLeft) { nav.pop() } },
+                left = {
+                    when {
+                        showSidebarToggle && onToggleSidebar != null -> GlassCircle(Ic.Sidebar) { onToggleSidebar() }
+                        onBackToFolders != null -> GlassCircle(Ic.ChevronLeft) { onBackToFolders() }
+                        !embedded -> GlassCircle(Ic.ChevronLeft) { nav.pop() }
+                    }
+                },
             )
         } else {
         Box(Modifier.fillMaxSize().liquidGlassBackdrop(backdrop, c.groupedBg)) {
         when {
             searching && query.isNotBlank() ->
-                SearchResults(query, ref, nav, PaddingValues(top = statusTop + 8.dp, bottom = navBottom + 90.dp))
+                SearchResults(
+                    query = query,
+                    ref = ref,
+                    nav = nav,
+                    padding = PaddingValues(top = statusTop + 8.dp, bottom = navBottom + 90.dp),
+                    onOpenNote = onOpenNote?.let { cb ->
+                        { id, fid ->
+                            val match = list.orEmpty().firstOrNull { it.id == id }
+                            if (match != null) cb(match)
+                            else cb(NoteSummary(id, fid, "", "", 0L, 0L, false, null, null, null, false))
+                        }
+                    },
+                )
             gallery && !trash && list != null -> GalleryGrid(
                 title = title, notes = list, sort = sort, gridState = gridState,
                 topPad = statusTop + 62.dp, bottomPad = navBottom + 96.dp,
                 onOpen = ::open, onLongPress = { n -> enterSelect(n.id) },
                 selecting = selecting, selected = selected,
+                activeNoteId = if (embedded) activeNoteId else null,
                 unlocked = unlocked,
             )
             else -> LazyColumn(
@@ -338,6 +369,7 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                                 n = n, first = i == 0, last = i == rows.lastIndex,
                                 sort = sort, trash = trash, showFolder = ref == FolderRef.All || isLockedVault,
                                 selecting = selecting, isSelected = selected.containsKey(n.id),
+                                active = embedded && !selecting && activeNoteId == n.id,
                                 openKey = openKey, actions = actions,
                                 onOpen = { open(n) },
                                 onLongPress = { enterSelect(n.id) },
@@ -373,7 +405,11 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                             }
                         }
                     } else {
-                        GlassCircle(Ic.ChevronLeft) { nav.pop() }
+                        when {
+                            showSidebarToggle && onToggleSidebar != null -> GlassCircle(Ic.Sidebar) { onToggleSidebar() }
+                            onBackToFolders != null -> GlassCircle(Ic.ChevronLeft) { onBackToFolders() }
+                            !embedded -> GlassCircle(Ic.ChevronLeft) { nav.pop() }
+                        }
                     }
                 },
                 right = {
@@ -473,7 +509,8 @@ fun NotesScreen(route: Route.Notes, nav: Navigator) {
                     modifier = Modifier.imePadding().navigationBarsPadding(),
                 ) {
                     if (!trash) GlassCircle(Ic.Compose, size = 50.dp) {
-                        nav.push(Route.Editor(null, newFolderId, initialLocked = isLockedVault))
+                        if (onComposeNote != null) onComposeNote(newFolderId, isLockedVault)
+                        else nav.push(Route.Editor(null, newFolderId, initialLocked = isLockedVault))
                     }
                 }
             }
@@ -641,6 +678,7 @@ fun NoteRow(
     showFolder: Boolean,
     selecting: Boolean,
     isSelected: Boolean,
+    active: Boolean = false,
     openKey: MutableState<Any?>,
     actions: NoteActions,
     onOpen: () -> Unit,
@@ -652,6 +690,7 @@ fun NoteRow(
     val c = LocalIos.current
     val concealed = n.locked && !unlocked
     val shape = groupShape(first, last)
+    val rowBg = if (active) c.tint.copy(alpha = if (c.dark) 0.24f else 0.16f) else c.card
     val leading = if (trash || selecting || !interactiveActions) emptyList() else listOf(
         SwipeAction(Ic.PinFill, if (n.pinned) "取消置顶" else "置顶", c.tint) { actions.pin(n) }
     )
@@ -671,6 +710,7 @@ fun NoteRow(
             GroupedRow(
                 first = first, last = last,
                 separatorStart = if (selecting) 56.dp else 20.dp,
+                background = rowBg,
                 onClick = onOpen,
                 onLongPress = if (selecting || !interactiveActions) null else ({ _ -> onLongPress() }),
             ) {
@@ -766,7 +806,13 @@ fun HighlightText(text: String, query: String?, size: androidx.compose.ui.unit.T
 // ============================================================ 搜索结果
 
 @Composable
-fun SearchResults(query: String, ref: FolderRef, nav: Navigator, padding: PaddingValues) {
+fun SearchResults(
+    query: String,
+    ref: FolderRef,
+    nav: Navigator,
+    padding: PaddingValues,
+    onOpenNote: ((Long, Long) -> Unit)? = null,
+) {
     val c = LocalIos.current
     val repo = NotesApp.instance.repo
     val unlocked = PrivacyLock.unlocked
@@ -800,7 +846,10 @@ fun SearchResults(query: String, ref: FolderRef, nav: Navigator, padding: Paddin
                     n = n, first = i == 0, last = i == list.lastIndex, sort = SortOrder.MODIFIED,
                     trash = n.deleted != null, showFolder = true, selecting = false, isSelected = false,
                     openKey = openKey, actions = noop,
-                    onOpen = { nav.push(Route.Editor(n.id, n.folderId)) }, onLongPress = {},
+                    onOpen = {
+                        if (onOpenNote != null) onOpenNote(n.id, n.folderId)
+                        else nav.push(Route.Editor(n.id, n.folderId))
+                    }, onLongPress = {},
                     highlight = query, interactiveActions = false,
                 )
             }
@@ -822,6 +871,7 @@ private fun GalleryGrid(
     onLongPress: (NoteSummary) -> Unit,
     selecting: Boolean,
     selected: Map<Long, Boolean>,
+    activeNoteId: Long? = null,
     unlocked: Boolean,
 ) {
     val c = LocalIos.current
@@ -838,6 +888,7 @@ private fun GalleryGrid(
         }
         items(notes, key = { it.id }) { n ->
             val sel = selecting && selected.containsKey(n.id)
+            val isActiveCard = !selecting && activeNoteId == n.id
             val concealed = n.locked && !unlocked
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -852,7 +903,7 @@ private fun GalleryGrid(
                         .aspectRatio(0.82f)
                         .clip(RoundedCornerShape(14.dp))
                         .background(c.card)
-                        .border(if (sel) 2.5.dp else 0.5.dp, if (sel) c.tint else c.separator, RoundedCornerShape(14.dp))
+                        .border(if (sel || isActiveCard) 2.5.dp else 0.5.dp, if (sel || isActiveCard) c.tint else c.separator, RoundedCornerShape(14.dp))
                 ) {
                     if (concealed) {
                         Column(

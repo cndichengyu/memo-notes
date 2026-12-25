@@ -68,6 +68,8 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
     var imageToShow by mutableStateOf<String?>(null)
     var tableEdit by mutableStateOf<Pair<Int, List<List<String>>>?>(null)
     var linkToOpen by mutableStateOf<String?>(null)
+    /** 新建笔记首次落盘拿到数据库 ID 后回调（供平板多栏模式即时高亮当前编辑项） */
+    var onNoteIdAssigned: ((Long) -> Unit)? = null
 
     /** 编辑器里是否已载入当前笔记正文（未解锁的隐私笔记为 false，防止关闭时误把空内容写回数据库） */
     private var docBound = route.noteId == null
@@ -207,11 +209,13 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
                 }
                 if (gen <= savedGen && id != null) return@withLock
                 val bytes = DocCodec.encode(doc)
+                val wasNew = id == null
                 val savedId = repo.save(id, fid, doc, bytes, touch = true, locked = isLocked)
                 noteId = savedId
                 savedGen = maxOf(savedGen, gen)
                 val now = System.currentTimeMillis()
                 withContext(Dispatchers.Main.immediate) {
+                    if (wasNew) onNoteIdAssigned?.invoke(savedId)
                     if (!closed) {
                         modified = now
                         updateHeader()

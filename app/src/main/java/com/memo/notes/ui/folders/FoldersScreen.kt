@@ -111,7 +111,15 @@ private enum class VaultAuth { SetPassword, Unlock }
 private class FolderRowData(val key: String, val ref: FolderRef, val name: String, val count: Int, val folder: Folder?)
 
 @Composable
-fun FoldersScreen(nav: Navigator) {
+fun FoldersScreen(
+    nav: Navigator,
+    embedded: Boolean = false,
+    selectedRef: FolderRef? = null,
+    showBottomBar: Boolean = true,
+    onSelectFolder: ((FolderRef, String) -> Unit)? = null,
+    onCompose: (() -> Unit)? = null,
+    onOpenSearchNote: ((Long, Long) -> Unit)? = null,
+) {
     val c = LocalIos.current
     val repo = NotesApp.instance.repo
     val state by repo.folders.collectAsStateWithLifecycle(initialValue = null)
@@ -158,12 +166,18 @@ fun FoldersScreen(nav: Navigator) {
     Box(Modifier.fillMaxSize().background(c.groupedBg)) {
         Box(Modifier.fillMaxSize().liquidGlassBackdrop(backdrop, c.groupedBg)) {
         if (searching) {
-            SearchResults(query, FolderRef.All, nav, PaddingValues(top = statusTop + 8.dp, bottom = navBottom + 90.dp))
+            SearchResults(
+                query = query,
+                ref = FolderRef.All,
+                nav = nav,
+                padding = PaddingValues(top = statusTop + 8.dp, bottom = navBottom + 90.dp),
+                onOpenNote = onOpenSearchNote,
+            )
         } else {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = statusTop + 62.dp, bottom = navBottom + 96.dp),
+                contentPadding = PaddingValues(top = statusTop + 62.dp, bottom = navBottom + (if (showBottomBar) 96.dp else 24.dp)),
             ) {
                 item(key = "title") { LargeTitle("文件夹") }
                 item(key = "sync_progress") {
@@ -273,7 +287,7 @@ fun FoldersScreen(nav: Navigator) {
                 val s = state
                 if (!collapsed && s != null) {
                     val rows = buildList {
-                        add(FolderRowData("all", FolderRef.All, "我的手机全部备忘录", s.total, null))
+                        add(FolderRowData("all", FolderRef.All, if (embedded) "全部备忘录" else "我的手机全部备忘录", s.total, null))
                         s.folders.forEach { add(FolderRowData("f${it.id}", FolderRef.Id(it.id), it.name, it.count, it)) }
                         if (s.trash > 0) add(FolderRowData("trash", FolderRef.Trash, "最近删除", s.trash, null))
                     }
@@ -281,14 +295,21 @@ fun FoldersScreen(nav: Navigator) {
                         val first = i == 0
                         val last = i == rows.lastIndex
                         val userFolder = r.folder != null && r.folder.id != NotesDb.DEFAULT_FOLDER_ID
+                        val isRowSelected = embedded && selectedRef == r.ref
+                        val rowBg = if (isRowSelected) c.tint.copy(alpha = if (c.dark) 0.24f else 0.16f) else c.card
                         Box(Modifier.padding(horizontal = 16.dp).clip(groupShape(first, last))) {
                             GroupedRow(
                                 first = first, last = last,
                                 modifier = Modifier.heightIn(min = 54.dp),
                                 separatorStart = if (editing && userFolder) 100.dp else 64.dp,
+                                background = rowBg,
                                 onClick = {
                                     if (editing && userFolder) dialog = FolderDialog.Rename(r.folder)
-                                    else nav.push(Route.Notes(r.ref, if (r.ref == FolderRef.All) "全部备忘录" else r.name))
+                                    else {
+                                        val displayTitle = if (r.ref == FolderRef.All) "全部备忘录" else r.name
+                                        if (onSelectFolder != null) onSelectFolder(r.ref, displayTitle)
+                                        else nav.push(Route.Notes(r.ref, displayTitle))
+                                    }
                                 },
                                 onLongPress = if (userFolder) { o -> menu = r.folder.id to IntOffset(o.x.toInt(), o.y.toInt()) } else null,
                             ) {
@@ -327,14 +348,18 @@ fun FoldersScreen(nav: Navigator) {
                 if (s != null && (PrivacyLock.isConfigured || s.locked > 0)) {
                     item(key = "privacy_gap") { Spacer(Modifier.height(18.dp)) }
                     item(key = "privacy_vault") {
+                        val isVaultSel = embedded && selectedRef == FolderRef.Locked
+                        val vaultBg = if (isVaultSel) c.tint.copy(alpha = if (c.dark) 0.24f else 0.16f) else c.card
                         Box(Modifier.padding(horizontal = 16.dp).clip(groupShape(first = true, last = true))) {
                             GroupedRow(
                                 first = true, last = true,
                                 modifier = Modifier.heightIn(min = 56.dp),
+                                background = vaultBg,
                                 onClick = {
                                     when {
                                         !PrivacyLock.isConfigured -> vaultAuth = VaultAuth.SetPassword
                                         !PrivacyLock.unlocked -> vaultAuth = VaultAuth.Unlock
+                                        onSelectFolder != null -> onSelectFolder(FolderRef.Locked, "隐私笔记")
                                         else -> nav.push(Route.Notes(FolderRef.Locked, "隐私笔记"))
                                     }
                                 },
@@ -391,14 +416,19 @@ fun FoldersScreen(nav: Navigator) {
             )
         }
 
-        BottomSearchBar(
-            query = query,
-            onQuery = { query = it },
-            active = searching,
-            onActive = { searching = it },
-            modifier = Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding(),
-        ) {
-            GlassCircle(Ic.Compose, size = 50.dp) { nav.push(Route.Editor(null, NotesDb.DEFAULT_FOLDER_ID)) }
+        if (showBottomBar) {
+            BottomSearchBar(
+                query = query,
+                onQuery = { query = it },
+                active = searching,
+                onActive = { searching = it },
+                modifier = Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding(),
+            ) {
+                GlassCircle(Ic.Compose, size = 50.dp) {
+                    if (onCompose != null) onCompose()
+                    else nav.push(Route.Editor(null, NotesDb.DEFAULT_FOLDER_ID))
+                }
+            }
         }
     }
     }
@@ -462,7 +492,8 @@ fun FoldersScreen(nav: Navigator) {
             onDismiss = { vaultAuth = null },
             onConfigured = {
                 vaultAuth = null
-                nav.push(Route.Notes(FolderRef.Locked, "隐私笔记"))
+                if (onSelectFolder != null) onSelectFolder(FolderRef.Locked, "隐私笔记")
+                else nav.push(Route.Notes(FolderRef.Locked, "隐私笔记"))
             },
         )
         VaultAuth.Unlock -> PrivacyUnlockFlow(
@@ -470,7 +501,8 @@ fun FoldersScreen(nav: Navigator) {
             onDismiss = { vaultAuth = null },
             onUnlocked = {
                 vaultAuth = null
-                nav.push(Route.Notes(FolderRef.Locked, "隐私笔记"))
+                if (onSelectFolder != null) onSelectFolder(FolderRef.Locked, "隐私笔记")
+                else nav.push(Route.Notes(FolderRef.Locked, "隐私笔记"))
             },
         )
     }

@@ -30,11 +30,11 @@
 
 官网与应用内更新均内置**国内多节点自动测速 + 4 线程分片高速下载**，国内用户推荐优先使用下方高速加速线路（或前往 [官网](https://cndichengyu.github.io/memo-notes/) 自动测速下载）：
 
-- **[国内高速线路 1（推荐）](https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk)**
-- **[国内高速线路 2](https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk)**
-- **[国内高速线路 3](https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk)**
-- **[国内高速线路 4](https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk)**
-- **[GitHub 官方直链 (memo-notes-v1.7.0.apk)](https://github.com/cndichengyu/memo-notes/releases/download/v1.7.0/memo-notes-v1.7.0.apk)** · [查看全部 Releases 版本](https://github.com/cndichengyu/memo-notes/releases/latest)
+- **[国内高速线路 1（推荐）](https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.0/memo-notes-v1.8.0.apk)**
+- **[国内高速线路 2](https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.0/memo-notes-v1.8.0.apk)**
+- **[国内高速线路 3](https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.0/memo-notes-v1.8.0.apk)**
+- **[国内高速线路 4](https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.0/memo-notes-v1.8.0.apk)**
+- **[GitHub 官方直链 (memo-notes-v1.8.0.apk)](https://github.com/cndichengyu/memo-notes/releases/download/v1.8.0/memo-notes-v1.8.0.apk)** · [查看全部 Releases 版本](https://github.com/cndichengyu/memo-notes/releases/latest)
 
 - **系统要求**：Android 8.0（API 26）及以上
 - **字体与表情**：内置字体与 Fluent 渐变表情依赖 Android 10（API 29）的自定义字体回退接口，应用内支持随时切换为系统自带字体或系统自带表情；Android 8 / 9 设备自动使用系统默认样式
@@ -118,6 +118,12 @@
   - 内置国内多节点并发测速选优与 **4 线程 HTTP Range 分片并发高速下载**，实时展示当前加速线路、下载进度条与网速，节点异常时自动无感降级或切换备用线路
   - 下载完成后自动执行 PK 魔数 + 精确字节数 + SHA-256 完整性校验并引导系统安装器一键升级，升级后自动清理旧缓存包
   - 每次版本升级后首次打开自动弹窗展示本次**更新内容**与**请开发者喝杯咖啡 ☕**入口（支持微信 / 支付宝一键切换与高清收款码保存至相册），关闭后本版不再重复打扰，也可随时在「设置 → 应用更新 → 查看本版更新内容」中回顾
+- **iOS 风格桌面小组件**
+  - 内置**备忘录列表（4×2 可缩放）**与**快速便签（2×2 可缩放）**两款原生桌面小组件，经典金色顶栏，自动跟随系统深浅色切换
+  - 支持选择绑定任意文件夹或固定单篇备忘录（完整呈现 `☑ / ☐` 勾选清单），桌面一键新建或直达单篇编辑；备忘录内容变化或云端同步后自动实时刷新，严格过滤隐私笔记与回收站内容
+- **平板横屏与折叠屏多栏自适应**
+  - 大屏横屏（`≥ 960dp`）自动切换为 iPadOS 风格**三栏布局**（文件夹边栏 + 备忘录列表 + 实时编辑区），支持侧栏折叠与全屏专注写作；中小平板与折叠屏（`680–959dp`）自适应**双栏大师-详情布局**
+  - 编辑区自动保持居中舒适阅读行宽，格式面板与设置/更新等弹窗大屏居中限宽，支持自由分屏与横竖屏旋转无缝保留草稿
 - **GPU 高帧率渲染与全链路多线程流畅引擎（全局默认开启）**
   - 完整接入 Android 原生高刷 API：自动识别当前物理分辨率及 LTPO 可变刷新率下的 90Hz / 120Hz / 144Hz 峰值档位（`Display.Mode.getAlternativeRefreshRates`、`preferredDisplayModeId`），Android 15+ 启用触控瞬时高刷拉升（`setFrameRateBoostOnTouchEnabled`）与 `REQUESTED_FRAME_RATE_CATEGORY_HIGH`，覆盖主界面、编辑器与全部独立弹窗窗口
   - 全链路 GPU 硬件合成：推入/返回转场自动启用 GPU 离屏纹理合成；Liquid Glass 具备单透镜 GPU 帧缓存与零重组动画读取；手绘画板支持 O(1) 贝塞尔增量路径与 GPU 缓存图层；画廊/列表缩略图与看图优先采用 API 28+ `Bitmap.Config.HARDWARE` 硬件位图直通显存并支持首屏异步预取
@@ -146,6 +152,7 @@
 | 应用内更新 | 官网 `version.json` / jsDelivr CDN / GitHub Releases 多源检测，国内节点并发测速选优 + 4 线程 HTTP Range 分片并发下载、SHA-256 校验与 `FileProvider` 系统安装器引导 |
 | 视觉质感 | 可选开启 Liquid Glass 液态玻璃引擎：Android 13+ 采用硬件高斯模糊 `RenderEffect` 串联 AGSL 实时折射着色器 + 单透镜 GPU 帧缓存 + 果冻弹簧与光波物理 |
 | 渲染与并发 | 全局硬件加速 + Android 原生 90/120/144Hz 高刷 API（`alternativeRefreshRates` / `REQUESTED_FRAME_RATE_CATEGORY_HIGH` / `setFrameRateBoostOnTouchEnabled`）+ 三路隔离多核线程池 + API 28+ 硬件位图缓存 |
+| 小组件与大屏 | 原生 `AppWidgetProvider` + `RemoteViewsService` 双桌面小组件（自动深浅色与数据实时同步）· `BoxWithConstraints` iPadOS 风格三栏/双栏平板横屏自适应 |
 | 表情字体构建 | `tools/emoji/` 提供基于 `fonttools`、`pillow`、`resvg-py`、`uharfbuzz`、`pngquant` 的完整构建与塑形验证脚本 |
 
 ### 目录结构
@@ -163,8 +170,10 @@ app/src/main/
     ├── security/       # 隐私笔记本地密码哈希、生物识别解锁与防截屏控制
     ├── sync/           # WebDAV 客户端、Keystore 凭据异步加密、原生与开放 Markdown 双向同步引擎
     ├── update/         # 应用内高速多源更新引擎（AppUpdateManager）与版本更新弹窗控制（AppChangelog）
+    ├── widget/         # 桌面列表/快速便签小组件、RemoteViewsService、实时刷新与配置页
     └── ui/
         ├── Haptics.kt  # 线性马达清脆触感原语封装
+        ├── TabletLayout.kt # 平板横屏 / 折叠屏三栏与双栏自适应工作区
         ├── folders/    # 文件夹页、同步进度卡片、更新横幅与隐私笔记入口
         ├── notes/      # 备忘录列表、画廊视图、搜索页
         ├── editor/     # 编辑页、格式面板、表格编辑器、GPU 增量手绘画板、图片查看器

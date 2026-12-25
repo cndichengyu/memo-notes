@@ -97,6 +97,18 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
 
     private var findMatches = IntArray(0)
     private var findLen = 0
+    private var spacingJitter = false
+
+    /**
+     * 触发 TextView.nullLayouts() 重建 DynamicLayout 及其硬件文本块缓存（Editor.mTextDisplayLists），
+     * 彻底根治 AOSP DynamicLayout 在多块文本中修改某段字号/行高后，后续文本块 Y 坐标滞留导致的重叠或空洞。
+     * 仅在段落字号/样式/附件变更时触发，不影响普通打字性能，也不干扰光标、选区、焦点与输入法组合态。
+     */
+    private fun forceRelayoutBlocks() {
+        if (layout == null) return
+        spacingJitter = !spacingJitter
+        setLineSpacing(theme.dp(2.5f) + if (spacingJitter) 0.001f else 0f, 1f)
+    }
 
 
     private fun applyThemeBasics() {
@@ -173,6 +185,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
         val fl = s.getSpanFlags(span)
         s.removeSpan(span)
         s.setSpan(span, st, en, fl)
+        forceRelayoutBlocks()
     }
 
     private var lastLayoutWidth = 0
@@ -241,8 +254,12 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
         if (s.isEmpty() || s[s.length - 1] != '\n') s.append('\n')
         insEnd = insEnd.coerceAtMost(s.length - 1)
 
-        // 1) 空的列表/引用/缩进段落上按回车：退出该格式（与 iOS 一致）
-        if (cRemoved == 0 && cInserted == 1 && s[start] == '\n' && cFirstParaEmpty && cFirstAttrs.hasDecoration) {
+        // 1) 空的列表/引用/缩进段落上按回车：退出该格式；
+        //    但清单（ListKind.CHECK）在空白格上换行时保留原空白清单项并继续清单格式（与苹果备忘录一致），
+        //    可通过退格键或点按工具栏清单按钮退出清单。
+        if (cRemoved == 0 && cInserted == 1 && s[start] == '\n' && cFirstParaEmpty &&
+            cFirstAttrs.hasDecoration && cFirstAttrs.list != ListKind.CHECK
+        ) {
             s.delete(start, start + 1)
             setParasIn(s, paraStart(s, start), paraEnd(s, start)) { exitAttrs(cFirstAttrs) }
             renumber(s, start, paraEnd(s, start))
@@ -284,7 +301,11 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
             rebuildParas(s, pStart, pEnd) { i, ps, pe ->
                 when {
                     n == 1 -> firstAttrs
-                    i == 0 -> if (pe - ps == 1) firstAttrs.copy(checked = false) else firstAttrs
+                    i == 0 -> when {
+                        pe - ps == 1 && cFirstParaEmpty && firstAttrs.list == ListKind.CHECK -> firstAttrs
+                        pe - ps == 1 -> firstAttrs.copy(checked = false)
+                        else -> firstAttrs
+                    }
                     i == n - 1 -> if (tailEmpty) cLastAttrs.continuation() else cLastAttrs
                     else -> firstAttrs.continuation()
                 }
@@ -429,6 +450,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
             for (sp in s.getSpans(ps, pe, ParaSpan::class.java)) s.removeSpan(sp)
             s.setSpan(ParaSpan(at, 0, theme), ps, pe, PARA_FLAGS)
         }
+        forceRelayoutBlocks()
     }
 
     private fun isAttachmentPara(s: CharSequence, ps: Int, pe: Int) = pe - ps == 2 && s[ps] == OBJ
@@ -437,6 +459,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
     private inline fun setParasIn(s: Editable, a: Int, b: Int, transform: (ParaAttrs) -> ParaAttrs) {
         var p = a
         val end = max(b, a + 1).coerceAtMost(s.length)
+        var changed = false
         while (p < end) {
             val pe = paraEnd(s, p)
             if (!isAttachmentPara(s, p, pe)) {
@@ -446,10 +469,12 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
                 if (sp == null || na != cur || s.getSpanStart(sp) != p || s.getSpanEnd(sp) != pe) {
                     for (o in s.getSpans(p, pe, ParaSpan::class.java)) s.removeSpan(o)
                     s.setSpan(ParaSpan(na, 0, theme), p, pe, PARA_FLAGS)
+                    changed = true
                 }
             }
             p = pe
         }
+        if (changed) forceRelayoutBlocks()
     }
 
     /** 重新计算 [a, b) 所在列表块的编号；只替换编号变化的段落 */
@@ -834,6 +859,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
         val old = s.getSpans(offset, offset + 1, TableAttachmentSpan::class.java).firstOrNull() ?: return@command
         s.removeSpan(old)
         s.setSpan(TableAttachmentSpan(cells, this), offset, offset + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        forceRelayoutBlocks()
     }
 
     fun deleteAttachment(offset: Int) = command { s ->
