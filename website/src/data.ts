@@ -57,10 +57,11 @@ export const DOWNLOAD_MIRRORS: readonly DownloadMirror[] = [
 ]
 
 export const SERIES_APPS: readonly SeriesApp[] = [
-  { name: '地图', enName: 'Atlas Maps', url: 'https://cndichengyu.github.io/atlas-maps/' },
   { name: '图书', enName: 'Folio Books', url: 'https://cndichengyu.github.io/folio-books/' },
+  { name: '地图', enName: 'Atlas Maps', url: 'https://cndichengyu.github.io/atlas-maps/' },
   { name: '输入法', enName: 'iOS Keyboard', url: 'https://cndichengyu.github.io/ios-keyboard/' },
   { name: '天气', enName: 'Atmos Weather', url: 'https://cndichengyu.github.io/atmos-weather/' },
+  { name: '播客', enName: 'Wave Podcasts', url: 'https://cndichengyu.github.io/wave-podcasts/' },
 ]
 
 export const NAV_SECTIONS: readonly NavSection[] = [
