@@ -36,8 +36,11 @@ export interface DownloadMirror {
 export interface SeriesApp {
   name: string
   enName: string
+  tagline: string
   url: string
 }
+
+export const SUITE_HUB_URL = 'https://cndichengyu.github.io/apple-suite/'
 
 export const REPO_URL = 'https://github.com/cndichengyu/memo-notes'
 export const RELEASES_URL = `${REPO_URL}/releases`
@@ -57,11 +60,11 @@ export const DOWNLOAD_MIRRORS: readonly DownloadMirror[] = [
 ]
 
 export const SERIES_APPS: readonly SeriesApp[] = [
-  { name: '图书', enName: 'Folio Books', url: 'https://cndichengyu.github.io/folio-books/' },
-  { name: '地图', enName: 'Atlas Maps', url: 'https://cndichengyu.github.io/atlas-maps/' },
-  { name: '输入法', enName: 'iOS Keyboard', url: 'https://cndichengyu.github.io/ios-keyboard/' },
-  { name: '天气', enName: 'Atmos Weather', url: 'https://cndichengyu.github.io/atmos-weather/' },
-  { name: '播客', enName: 'Wave Podcasts', url: 'https://cndichengyu.github.io/wave-podcasts/' },
+  { name: '图书', enName: 'Folio Books', tagline: '拟真卷页与静心排版精装书阅读器', url: 'https://cndichengyu.github.io/folio-books/' },
+  { name: '地图', enName: 'Atlas Maps', tagline: '三维矢量视效与液态玻璃地图导航', url: 'https://cndichengyu.github.io/atlas-maps/' },
+  { name: '输入法', enName: 'iOS Keyboard', tagline: '原汁原味 iOS 触感反馈与双拼键盘', url: 'https://cndichengyu.github.io/ios-keyboard/' },
+  { name: '天气', enName: 'Atmos Weather', tagline: '实时天象粒子与通透气象仪表盘', url: 'https://cndichengyu.github.io/atmos-weather/' },
+  { name: '播客', enName: 'Wave Podcasts', tagline: 'iOS 26 液态玻璃与开放 RSS 原生播客', url: 'https://cndichengyu.github.io/wave-podcasts/' },
 ]
 
 export const NAV_SECTIONS: readonly NavSection[] = [

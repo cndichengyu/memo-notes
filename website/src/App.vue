@@ -27,39 +27,8 @@ import {
   SERIES_APPS,
   SHOTS,
   SHOWCASE_ITEMS,
-  type SeriesApp,
+  SUITE_HUB_URL,
 } from './data'
-
-const seriesApps = ref<SeriesApp[]>([...SERIES_APPS])
-
-async function syncSeriesApps() {
-  const sources = [
-    'https://cndichengyu.github.io/apple-suite/apps.json',
-    'https://fastly.jsdelivr.net/gh/cndichengyu/apple-suite@main/docs/apps.json',
-    'https://cdn.jsdelivr.net/gh/cndichengyu/apple-suite@main/docs/apps.json',
-  ]
-  const bucket = Math.floor(Date.now() / 300000)
-  for (const base of sources) {
-    try {
-      const res = await fetch(`${base}?v=${bucket}`, { cache: 'no-cache' })
-      if (!res.ok) continue
-      const data = await res.json()
-      if (Array.isArray(data?.apps) && data.apps.length > 0) {
-        const filtered = data.apps
-          .filter((a: { id?: string; url?: string }) => a?.url && a.id !== 'memo-notes')
-          .map((a: { name?: string; enName?: string; url: string }) => ({
-            name: a.name || a.enName || '',
-            enName: a.enName || a.name || '',
-            url: a.url,
-          }))
-        if (filtered.length > 0) {
-          seriesApps.value = filtered
-          return
-        }
-      }
-    } catch {}
-  }
-}
 
 // 主题状态（与 @thegw/liquidglass-vue 的 html.dark 完整联动）
 const themeKey = 'memo-theme'
@@ -375,7 +344,10 @@ onMounted(() => {
 
   probeDownloadMirrors()
   void syncLatestVersion()
-  void syncSeriesApps()
+
+  // 若 apple-suite/suite.js 先于 Vue 挂载执行，则主动触发一次渲染以同步缓存与最新清单
+  const suite = (window as Window & { AppleSuite?: { renderAll?: () => void } }).AppleSuite
+  suite?.renderAll?.()
 })
 
 onUnmounted(() => {
@@ -957,17 +929,33 @@ onUnmounted(() => {
             <img src="images/icon.png" alt="" width="24" height="24" />
             <span><strong>备忘录 · Memo Notes</strong> — 代码基于 GPL-3.0 协议开源</span>
           </div>
-          <div class="footer-series" aria-label="同系列作品">
+          <div
+            v-once
+            class="footer-series"
+            data-suite-links
+            data-current="memo-notes"
+            data-format="short"
+            data-show-hub="true"
+            aria-label="同系列作品"
+          >
             <span class="footer-series-label">同系列</span>
             <a
-              v-for="app in seriesApps"
+              v-for="app in SERIES_APPS"
               :key="app.url"
               :href="app.url"
-              :title="`${app.name} · ${app.enName}`"
+              :title="`${app.name} · ${app.enName} — ${app.tagline}`"
               target="_blank"
               rel="noopener noreferrer"
             >
               {{ app.name }}
+            </a>
+            <a
+              :href="SUITE_HUB_URL"
+              title="查看全部同系列作品"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              全部 ↗
             </a>
           </div>
         </div>
