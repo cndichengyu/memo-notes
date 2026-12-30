@@ -21,11 +21,15 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * 附件文件：files/attachments/<uuid>.jpg 以及列表缩略图 <uuid>.t.jpg。
- * 导入时统一降采样到长边 ≤ 2560 并纠正 EXIF 方向，避免编辑器解码超大图。
+ * - 普通图片降采样到长边 ≤ 2560 并纠正 EXIF 方向；
+ * - 长截图 / 超长图（长宽比 ≥ 2.2）保留清晰短边宽度（≤ 1440）与最高 16384px 长边，
+ *   避免长截图被压糊无法阅读；缩略图自动截取顶部清晰区域。
  */
 class AttachmentStore(private val context: Context) {
     val dir: File = File(context.filesDir, "attachments")
@@ -44,13 +48,16 @@ class AttachmentStore(private val context: Context) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            val (targetW, targetH, isLong) = computeImportTarget(bounds.outWidth, bounds.outHeight)
             var sample = 1
-            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_DIM) sample *= 2
+            while (bounds.outWidth / (sample * 2) >= targetW && bounds.outHeight / (sample * 2) >= targetH) {
+                sample *= 2
+            }
             val decoded = cr.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
             } ?: return@runCatching null
             val rotation = runCatching { cr.openInputStream(uri)?.use { exifRotation(ExifInterface(it)) } ?: 0 }.getOrDefault(0)
-            var bmp = scaleToMax(decoded, MAX_DIM)
+            var bmp = scaleToFit(decoded, targetW, targetH)
             if (bmp !== decoded) decoded.recycle()
             if (rotation != 0) {
                 val m = Matrix().apply { postRotate(rotation.toFloat()) }
@@ -59,9 +66,10 @@ class AttachmentStore(private val context: Context) {
                 bmp = r
             }
             val name = UUID.randomUUID().toString() + ".jpg"
-            FileOutputStream(file(name)).use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-            val t = scaleToMax(bmp, THUMB_DIM)
-            FileOutputStream(thumb(name)).use { t.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+            val jpegQuality = if (isLong) 92 else 88
+            FileOutputStream(file(name)).use { bmp.compress(Bitmap.CompressFormat.JPEG, jpegQuality, it) }
+            val t = buildThumbnail(bmp)
+            FileOutputStream(thumb(name)).use { t.compress(Bitmap.CompressFormat.JPEG, 82, it) }
             val result = Imported(name, bmp.width, bmp.height)
             if (t !== bmp) t.recycle()
             bmp.recycle()
@@ -98,15 +106,18 @@ class AttachmentStore(private val context: Context) {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                val shortSide = min(bounds.outWidth, bounds.outHeight)
                 var sample = 1
-                while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= THUMB_DIM) sample *= 2
+                while (shortSide / (sample * 2) >= THUMB_DIM && max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= THUMB_DIM * 2) {
+                    sample *= 2
+                }
                 val decoded = BitmapFactory.decodeByteArray(
                     bytes, 0, bytes.size,
                     BitmapFactory.Options().apply { inSampleSize = sample }
                 ) ?: return@runCatching
-                val t = scaleToMax(decoded, THUMB_DIM)
+                val t = buildThumbnail(decoded)
                 val fmt = if (safe.endsWith(".png", ignoreCase = true)) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-                val q = if (fmt == Bitmap.CompressFormat.PNG) 100 else 80
+                val q = if (fmt == Bitmap.CompressFormat.PNG) 100 else 82
                 FileOutputStream(thumb(safe)).use { t.compress(fmt, q, it) }
                 if (t !== decoded) t.recycle()
                 decoded.recycle()
@@ -228,6 +239,55 @@ class AttachmentStore(private val context: Context) {
         else -> 0
     }
 
+    private fun computeImportTarget(srcW: Int, srcH: Int): Triple<Int, Int, Boolean> {
+        val longEdge = max(srcW, srcH)
+        val shortEdge = min(srcW, srcH).coerceAtLeast(1)
+        val isLong = longEdge.toFloat() / shortEdge >= LONG_IMAGE_RATIO
+        if (!isLong) {
+            if (longEdge <= MAX_DIM) return Triple(srcW, srcH, false)
+            val s = MAX_DIM.toFloat() / longEdge
+            return Triple((srcW * s).roundToInt().coerceAtLeast(1), (srcH * s).roundToInt().coerceAtLeast(1), false)
+        }
+        // 长截图 / 超宽全景图：保清晰短边（≤ 1440），限制极端长边（≤ 16384）与总像素（≤ 2000 万）
+        var s = 1f
+        if (shortEdge > MAX_LONG_SHORT_EDGE) s = min(s, MAX_LONG_SHORT_EDGE.toFloat() / shortEdge)
+        if (longEdge > MAX_LONG_EDGE) s = min(s, MAX_LONG_EDGE.toFloat() / longEdge)
+        val pixels = srcW.toDouble() * srcH.toDouble() * s * s
+        if (pixels > MAX_LONG_PIXELS) {
+            s *= sqrt(MAX_LONG_PIXELS / pixels).toFloat()
+        }
+        return Triple(
+            (srcW * s).roundToInt().coerceAtLeast(1),
+            (srcH * s).roundToInt().coerceAtLeast(1),
+            true,
+        )
+    }
+
+    private fun scaleToFit(src: Bitmap, maxW: Int, maxH: Int): Bitmap {
+        if (src.width <= maxW && src.height <= maxH) return src
+        val s = min(maxW.toFloat() / src.width, maxH.toFloat() / src.height)
+        return Bitmap.createScaledBitmap(
+            src,
+            (src.width * s).roundToInt().coerceAtLeast(1),
+            (src.height * s).roundToInt().coerceAtLeast(1),
+            true,
+        )
+    }
+
+    /** 为列表/画廊生成清晰缩略图：超长截图优先截取顶部方图，避免压成几十像素宽的模糊细条 */
+    private fun buildThumbnail(src: Bitmap): Bitmap {
+        val w = src.width
+        val h = src.height
+        val cropped = when {
+            h > w * 2 -> Bitmap.createBitmap(src, 0, 0, w, (w * 1.4f).roundToInt().coerceAtMost(h))
+            w > h * 2 -> Bitmap.createBitmap(src, ((w - (h * 1.4f).roundToInt().coerceAtMost(w)) / 2).coerceAtLeast(0), 0, (h * 1.4f).roundToInt().coerceAtMost(w), h)
+            else -> src
+        }
+        val scaled = scaleToMax(cropped, THUMB_DIM)
+        if (cropped !== src && cropped !== scaled) cropped.recycle()
+        return scaled
+    }
+
     private fun scaleToMax(src: Bitmap, maxDim: Int): Bitmap {
         val m = max(src.width, src.height)
         if (m <= maxDim) return src
@@ -237,6 +297,10 @@ class AttachmentStore(private val context: Context) {
 
     companion object {
         const val MAX_DIM = 2560
+        const val LONG_IMAGE_RATIO = 2.2f
+        const val MAX_LONG_SHORT_EDGE = 1440
+        const val MAX_LONG_EDGE = 16384
+        const val MAX_LONG_PIXELS = 20_000_000.0
         const val THUMB_DIM = 240
         fun thumbName(name: String): String {
             val dot = name.lastIndexOf('.')

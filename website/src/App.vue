@@ -658,9 +658,9 @@ onUnmounted(() => {
                       <polyline points="9 12 11 14 15 10" />
                     </svg>
                   </div>
-                  <h3>WebDAV 云同步 + 隐私笔记锁</h3>
+                  <h3>WebDAV 同步还原 + 本地定期备份</h3>
                   <p>
-                    默认纯本地离线，也可接入<strong>坚果云、Nextcloud、Alist 与家庭 NAS</strong>双向同步，支持<strong>原生无损</strong>与<strong>开放 Markdown 跨端互通</strong>（可与 iPhone / Mac 双向编辑），并实时显示同步进度。隐私笔记支持清脆触感的指纹、人脸或独立密码解锁，默认仅留本机，未开启时首页自动隐藏。
+                    默认纯本地离线与实时自动保存，支持<strong>MD / TXT / JSON 全格式导入导出</strong>与<strong>本地定期自动备份</strong>（卸载不丢）；也可接入<strong>坚果云、Nextcloud、Alist 与 NAS</strong>实现双向同步、一键云端还原与定期历史快照，并搭配清脆触感的隐私笔记指纹/人脸锁。
                   </p>
                 </div>
               </GlassCard>

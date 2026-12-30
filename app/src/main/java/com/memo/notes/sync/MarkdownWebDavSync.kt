@@ -29,7 +29,7 @@ internal object MarkdownWebDavSync {
     private const val BASELINE_VERSION = 1
     private const val BASELINE_FILE = "webdav_md_baseline.json"
     private const val MAX_SCAN_DEPTH = 4
-    private val IGNORED_DIRS = setOf("assets", "attachments", "notes")
+    private val IGNORED_DIRS = setOf("assets", "attachments", "notes", "backups")
     private val INVALID_FILE_CHARS = Regex("[/\\\\:*?\"<>|\\r\\n\\t\\u0000-\\u001F]")
     private val MULTI_SPACE = Regex("\\s+")
 

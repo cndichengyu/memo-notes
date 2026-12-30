@@ -799,6 +799,164 @@ class NotesRepository(context: Context) {
         if (changed) bump(local = false)
     }
 
+    /**
+     * 从本地备份 / 导入 / 云端快照还原数据（单事务原子写入）：
+     * - [replaceAll] = false（合并模式）：按 `syncId` 或同名文件夹安全合并，保留本机已有其他笔记；
+     * - [replaceAll] = true（覆盖模式）：清空非默认文件夹与未锁定笔记（若 [includeLocked] 则连同隐私笔记一并替换）后完整还原。
+     * 返回实际写入的 (文件夹数, 备忘录数)。
+     */
+    suspend fun restoreFromBackup(
+        folders: List<RemoteFolderUpsert>,
+        notes: List<RemoteNoteUpsert>,
+        replaceAll: Boolean,
+        includeLocked: Boolean,
+        triggerSync: Boolean = true,
+    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val database = db
+        var writtenFolders = 0
+        var writtenNotes = 0
+
+        database.beginTransaction()
+        try {
+            if (replaceAll) {
+                if (includeLocked) {
+                    database.delete("note_files", null, null)
+                    database.delete("notes", null, null)
+                } else {
+                    database.execSQL("DELETE FROM note_files WHERE note_id IN (SELECT id FROM notes WHERE locked = 0)")
+                    database.delete("notes", "locked = 0", null)
+                }
+                database.execSQL(
+                    "UPDATE notes SET folder_id = ${NotesDb.DEFAULT_FOLDER_ID} WHERE folder_id != ${NotesDb.DEFAULT_FOLDER_ID}"
+                )
+                database.delete("folders", "id != ?", arrayOf(NotesDb.DEFAULT_FOLDER_ID.toString()))
+                database.delete("sync_tombstones", null, null)
+            }
+
+            // 建立现有文件夹映射（sync_id 与 name 双索引，避免重复创建同名文件夹）
+            val folderIdBySync = HashMap<String, Long>()
+            val folderIdByName = HashMap<String, Long>()
+            database.rawQuery("SELECT id, sync_id, name FROM folders", null).use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val sid = c.getString(1)
+                    val name = c.getString(2)
+                    if (!sid.isNullOrBlank()) folderIdBySync[sid] = id
+                    if (!name.isNullOrBlank()) folderIdByName[name] = id
+                }
+            }
+            folderIdBySync.putIfAbsent(NotesDb.DEFAULT_FOLDER_SYNC_ID, NotesDb.DEFAULT_FOLDER_ID)
+
+            // 1. 写入 / 合并文件夹
+            val backupSyncToLocalId = HashMap<String, Long>()
+            backupSyncToLocalId[NotesDb.DEFAULT_FOLDER_SYNC_ID] = NotesDb.DEFAULT_FOLDER_ID
+
+            for (f in folders) {
+                if (f.syncId == NotesDb.DEFAULT_FOLDER_SYNC_ID) {
+                    backupSyncToLocalId[f.syncId] = NotesDb.DEFAULT_FOLDER_ID
+                    continue
+                }
+                val cleanName = f.name.trim().ifEmpty { "导入的文件夹" }
+                val existingBySync = folderIdBySync[f.syncId]
+                val existingByName = folderIdByName[cleanName]
+                val localId = when {
+                    existingBySync != null -> {
+                        database.update("folders", ContentValues().apply {
+                            put("name", cleanName)
+                            put("sort", f.sort)
+                            put("updated_at", f.updatedAt)
+                        }, "id = ?", arrayOf(existingBySync.toString()))
+                        existingBySync
+                    }
+                    existingByName != null -> existingByName
+                    else -> {
+                        val newId = database.insert("folders", null, ContentValues().apply {
+                            put("name", cleanName)
+                            put("sort", f.sort)
+                            put("created", f.created)
+                            put("sync_id", f.syncId)
+                            put("updated_at", f.updatedAt)
+                        })
+                        folderIdBySync[f.syncId] = newId
+                        folderIdByName[cleanName] = newId
+                        writtenFolders++
+                        newId
+                    }
+                }
+                backupSyncToLocalId[f.syncId] = localId
+            }
+
+            // 2. 写入 / 合并备忘录
+            for (n in notes) {
+                if (n.locked && !includeLocked) continue
+                val doc = DocCodec.decode(n.body)
+                val sum = doc.summary()
+                val images = doc.attachments.filterIsInstance<ImageAttachment>()
+                val folderId = backupSyncToLocalId[n.folderSyncId]
+                    ?: folderIdBySync[n.folderSyncId]
+                    ?: NotesDb.DEFAULT_FOLDER_ID
+                val cv = ContentValues().apply {
+                    put("folder_id", folderId)
+                    put("title", sum.title)
+                    put("snippet", sum.snippet)
+                    put("plain", sum.plain)
+                    put("body", n.body)
+                    put("created", n.created)
+                    put("modified", n.modified)
+                    put("updated_at", n.updatedAt)
+                    put("pinned", if (n.pinned) 1 else 0)
+                    if (n.deleted != null) put("deleted", n.deleted) else putNull("deleted")
+                    put("thumb", images.firstOrNull()?.file)
+                    put("has_check", if (sum.hasCheck) 1 else 0)
+                    put("locked", if (n.locked) 1 else 0)
+                    put("sync_id", n.syncId)
+                }
+                val existingId = database.rawQuery("SELECT id FROM notes WHERE sync_id = ?", arrayOf(n.syncId)).use {
+                    if (it.moveToFirst()) it.getLong(0) else null
+                }
+                val noteId = if (existingId != null) {
+                    database.update("notes", cv, "id = ?", arrayOf(existingId.toString()))
+                    existingId
+                } else {
+                    database.insert("notes", null, cv)
+                }
+                database.delete("note_files", "note_id = ?", arrayOf(noteId.toString()))
+                for (img in images) {
+                    database.insert("note_files", null, ContentValues().apply {
+                        put("note_id", noteId)
+                        put("file", img.file)
+                    })
+                }
+                // 还原的笔记清除旧删除墓碑，防止后续同步把刚恢复的笔记再次删掉
+                database.delete("sync_tombstones", "kind = ? AND sync_id = ?", arrayOf("note", n.syncId))
+                writtenNotes++
+            }
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+        if (writtenFolders > 0 || writtenNotes > 0 || replaceAll) {
+            bump(local = triggerSync)
+        }
+        writtenFolders to writtenNotes
+    }
+
+    /** 清空本地删除墓碑（用于从 WebDAV 云端强制还原时，避免旧墓碑拦截远端数据） */
+    suspend fun clearSyncTombstones() = withContext(Dispatchers.IO) {
+        db.delete("sync_tombstones", null, null)
+    }
+
+    /** 按文件夹名查找或创建文件夹（供导入 MD/TXT/第三方 JSON 时归类使用） */
+    suspend fun findOrCreateFolderByName(name: String): Long = withContext(Dispatchers.IO) {
+        val clean = name.trim()
+        if (clean.isEmpty() || clean == "备忘录" || clean == "默认") return@withContext NotesDb.DEFAULT_FOLDER_ID
+        val existing = db.rawQuery("SELECT id FROM folders WHERE name = ? LIMIT 1", arrayOf(clean)).use {
+            if (it.moveToFirst()) it.getLong(0) else null
+        }
+        if (existing != null) return@withContext existing
+        createFolder(clean)
+    }
+
     private fun recordTombstone(database: SQLiteDatabase, kind: String, syncId: String?, deletedAt: Long) {
         if (syncId.isNullOrBlank()) return
         database.insertWithOnConflict(

@@ -99,6 +99,11 @@
                 android:resource="@xml/widget_single_info" />
         </receiver>
 
+        <service
+            android:name=".backup.BackupJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- 桌面小组件配置页（支持重新配置文件夹或固定单篇） -->
         <activity
             android:name=".widget.WidgetConfigActivity"

@@ -80,9 +80,10 @@ class TabletWorkspaceState {
         focusWritingMode = false
     }
 
-    fun openNote(noteId: Long, folderId: Long) {
-        if (activeEditor?.noteId == noteId) return
-        activeEditor = Route.Editor(noteId = noteId, folderId = folderId)
+    fun openNote(noteId: Long, folderId: Long, findQuery: String? = null) {
+        val cleanFind = findQuery?.trim()?.takeIf { it.isNotEmpty() }
+        if (activeEditor?.noteId == noteId && activeEditor?.initialFindQuery == cleanFind) return
+        activeEditor = Route.Editor(noteId = noteId, folderId = folderId, initialFindQuery = cleanFind)
     }
 
     fun openNewNote(folderId: Long = defaultNewFolderId(), locked: Boolean = selectedFolderRef == FolderRef.Locked) {
@@ -188,7 +189,7 @@ fun TabletWorkspace(
                                 showBottomBar = false,
                                 onSelectFolder = { ref, title -> workspace.selectFolder(ref, title) },
                                 onCompose = { workspace.openNewNote() },
-                                onOpenSearchNote = { id, fid -> workspace.openNote(id, fid) },
+                                onOpenSearchNote = { id, fid, q -> workspace.openNote(id, fid, q) },
                             )
                         }
                     }
@@ -214,6 +215,7 @@ fun TabletWorkspace(
                                     showSidebarToggle = true,
                                     onToggleSidebar = { workspace.showFoldersSidebar = !workspace.showFoldersSidebar },
                                     onOpenNote = { n -> workspace.openNote(n.id, n.folderId) },
+                                    onOpenSearchNote = { id, fid, q -> workspace.openNote(id, fid, q) },
                                     onComposeNote = { fid, locked -> workspace.openNewNote(fid, locked) },
                                 )
                             }
@@ -245,7 +247,7 @@ fun TabletWorkspace(
                                         showBottomBar = true,
                                         onSelectFolder = { ref, title -> workspace.selectFolder(ref, title) },
                                         onCompose = { workspace.openNewNote() },
-                                        onOpenSearchNote = { id, fid -> workspace.openNote(id, fid) },
+                                        onOpenSearchNote = { id, fid, q -> workspace.openNote(id, fid, q) },
                                     )
                                 } else {
                                     key(workspace.selectedFolderRef.key) {
@@ -256,6 +258,7 @@ fun TabletWorkspace(
                                             activeNoteId = workspace.activeEditor?.noteId,
                                             onBackToFolders = { workspace.showFoldersInTwoPane = true },
                                             onOpenNote = { n -> workspace.openNote(n.id, n.folderId) },
+                                    onOpenSearchNote = { id, fid, q -> workspace.openNote(id, fid, q) },
                                             onComposeNote = { fid, locked -> workspace.openNewNote(fid, locked) },
                                         )
                                     }

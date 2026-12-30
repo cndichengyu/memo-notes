@@ -93,6 +93,8 @@ import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.memo.notes.NotesApp
+import com.memo.notes.backup.DataTransfer
+import com.memo.notes.backup.SingleExportFormat
 import com.memo.notes.core.AppExecutors
 import com.memo.notes.core.GpuRenderer
 import com.memo.notes.doc.ImageAttachment
@@ -110,6 +112,7 @@ import com.memo.notes.ui.Haptics
 import com.memo.notes.ui.LocalIsTop
 import com.memo.notes.ui.Navigator
 import com.memo.notes.ui.Route
+import com.memo.notes.ui.components.AlertButton
 import com.memo.notes.ui.components.CapsuleButton
 import com.memo.notes.ui.components.CapsuleTextButton
 import com.memo.notes.ui.components.FloatingTopBar
@@ -118,6 +121,7 @@ import com.memo.notes.ui.components.GlassCircle
 import com.memo.notes.ui.components.GlassPill
 import com.memo.notes.ui.components.Ic
 import com.memo.notes.ui.components.Icon
+import com.memo.notes.ui.components.IosAlert
 import com.memo.notes.ui.components.IosInlineMenu
 import com.memo.notes.ui.components.LockedPlaceholder
 import com.memo.notes.ui.components.MenuItem
@@ -173,8 +177,11 @@ fun EditorScreen(
     var pendingSaveImages by remember { mutableStateOf<List<String>?>(null) }
     var attachMenu by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    var exportingNote by remember { mutableStateOf(false) }
+    var pendingExportFormat by remember { mutableStateOf(SingleExportFormat.MD) }
     var sketching by remember { mutableStateOf(false) }
-    var finding by remember { mutableStateOf(false) }
+    var finding by remember(route.token) { mutableStateOf(!route.initialFindQuery.isNullOrBlank()) }
+    var initialFindQuery by remember(route.token) { mutableStateOf(route.initialFindQuery?.trim().orEmpty()) }
     var showUnlock by remember { mutableStateOf(false) }
     var showSetPasswordForLock by remember { mutableStateOf(false) }
 
@@ -317,6 +324,44 @@ fun EditorScreen(
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             controller.linkToOpen = null
         }
+    }
+
+    val exportSingleDoc = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("*/*"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val snap = controller.snapshotForShare()
+        val fmt = pendingExportFormat
+        scope.launch {
+            val res = runCatching {
+                DataTransfer.exportSingleNoteToUri(
+                    app = app,
+                    uri = uri,
+                    doc = snap,
+                    format = fmt,
+                    pinned = controller.pinned,
+                )
+            }
+            res.fold(
+                onSuccess = {
+                    Haptics.tick(context)
+                    Toast.makeText(context, it.summary, Toast.LENGTH_SHORT).show()
+                },
+                onFailure = {
+                    Toast.makeText(context, "导出失败：${it.message ?: "请重试"}", Toast.LENGTH_SHORT).show()
+                },
+            )
+        }
+    }
+
+    fun launchSingleExport(format: SingleExportFormat) {
+        exportingNote = false
+        pendingExportFormat = format
+        if (controller.locked) PrivacyLock.suppressAutoLockBriefly()
+        val title = controller.snapshotForShare().summary().title.ifBlank { "备忘录" }
+        val fileName = DataTransfer.suggestedFileName(title, format.ext)
+        runCatching { exportSingleDoc.launch(fileName) }
+            .onFailure { Toast.makeText(context, "无法打开文件保存面板", Toast.LENGTH_SHORT).show() }
     }
 
     // 图片选择 / 拍照
@@ -560,8 +605,14 @@ fun EditorScreen(
                 ) {
                     FindBar(
                         controller = controller,
+                        initialQuery = initialFindQuery,
+                        autoFocus = initialFindQuery.isEmpty(),
                         modifier = Modifier,
-                        onDone = { finding = false; controller.editor?.clearFind() },
+                        onDone = {
+                            finding = false
+                            initialFindQuery = ""
+                            controller.editor?.clearFind()
+                        },
                     )
                 }
 
@@ -699,6 +750,7 @@ fun EditorScreen(
                         }
                     } else buildList {
                         add(MenuItem("在备忘录中查找", Ic.Search) { finding = true })
+                        add(MenuItem("导出备忘录", Ic.Download) { exportingNote = true })
                         if (menuImages.isNotEmpty()) {
                             add(
                                 MenuItem(
@@ -774,6 +826,20 @@ fun EditorScreen(
             }
         }
     }
+    }
+
+    if (exportingNote) {
+        IosAlert(
+            title = "导出当前备忘录",
+            message = "选择导出格式，可保存至手机任意目录用于备份或迁移到其他软件。",
+            onDismiss = { exportingNote = false },
+            buttons = listOf(
+                AlertButton("Markdown (.md)", AlertButton.Kind.Primary) { launchSingleExport(SingleExportFormat.MD) },
+                AlertButton("纯文本 (.txt)", AlertButton.Kind.Normal) { launchSingleExport(SingleExportFormat.TXT) },
+                AlertButton("JSON (.json)", AlertButton.Kind.Normal) { launchSingleExport(SingleExportFormat.JSON) },
+                AlertButton("取消", AlertButton.Kind.Cancel) { exportingNote = false },
+            ),
+        )
     }
 
     if (moving) {
@@ -925,21 +991,34 @@ private fun DeletedBanner(modifier: Modifier, onRestore: () -> Unit) {
 }
 
 @Composable
-private fun FindBar(controller: EditorController, modifier: Modifier, onDone: () -> Unit) {
+private fun FindBar(
+    controller: EditorController,
+    initialQuery: String = "",
+    autoFocus: Boolean = true,
+    modifier: Modifier,
+    onDone: () -> Unit,
+) {
     val c = LocalIos.current
-    var q by remember { mutableStateOf("") }
+    var q by remember(initialQuery) { mutableStateOf(initialQuery) }
     var count by remember { mutableIntStateOf(0) }
     var idx by remember { mutableIntStateOf(0) }
     val fr = remember { FocusRequester() }
-    LaunchedEffect(Unit) { fr.requestFocus() }
-    LaunchedEffect(q) {
-        count = controller.editor?.find(q) ?: 0
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) fr.requestFocus()
+    }
+    LaunchedEffect(q, controller.loaded) {
+        if (!controller.loaded) return@LaunchedEffect
+        val trimmed = q.trim()
+        count = controller.editor?.find(trimmed) ?: 0
         idx = 0
-        if (count > 0) controller.editor?.focusFindMatch(0)
+        if (count > 0) {
+            delay(40)
+            controller.editor?.focusFindMatch(0)
+        }
     }
     Row(
         modifier
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = 14.dp)
             .fillMaxWidth()
             .height(50.dp)
             .liquidGlassSurface(
@@ -949,38 +1028,75 @@ private fun FindBar(controller: EditorController, modifier: Modifier, onDone: ()
                 swellPressScale = 1.025f,
                 enableGelPull = true,
             )
-            .padding(start = 16.dp, end = 6.dp),
+            .padding(start = 14.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Ic.Search, c.secondary, 18.dp)
-        Spacer(Modifier.width(8.dp))
+        Icon(Ic.Search, c.secondary, 17.dp)
+        Spacer(Modifier.width(7.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (q.isEmpty()) T("在备忘录中查找", size = 17.sp, color = c.secondary)
+            if (q.isEmpty()) T("在备忘录中查找", size = 16.sp, color = c.secondary, maxLines = 1)
             BasicTextField(
                 value = q,
                 onValueChange = { q = it },
                 singleLine = true,
-                textStyle = TextStyle(fontSize = 17.sp, color = c.label, fontFamily = com.memo.notes.editor.AppComposeFonts.family(null)),
+                textStyle = TextStyle(fontSize = 16.sp, color = c.label, fontFamily = com.memo.notes.editor.AppComposeFonts.family(null)),
                 cursorBrush = SolidColor(c.tint),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
-                    if (count > 0) { idx = (idx + 1) % count; controller.editor?.focusFindMatch(idx) }
+                    if (count > 0) {
+                        idx = (idx + 1) % count
+                        controller.editor?.focusFindMatch(idx)
+                    }
                 }),
                 modifier = Modifier.fillMaxWidth().focusRequester(fr),
             )
         }
-        if (q.isNotEmpty()) T(if (count == 0) "无结果" else "${idx + 1}/$count", size = 14.sp, color = c.secondary)
-        CapsuleButton(Ic.ChevronDown, enabled = count > 0) {
-            idx = (idx + 1) % count; controller.editor?.focusFindMatch(idx)
+        if (q.isNotEmpty()) {
+            T(
+                text = if (count == 0) "0/0" else "${idx + 1}/$count",
+                size = 13.sp,
+                weight = FontWeight.Medium,
+                color = if (count == 0) c.destructive else c.secondary,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
         Box(
             Modifier
-                .padding(end = 6.dp)
-                .pressScale(onClick = onDone)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .width(34.dp)
+                .height(38.dp)
+                .pressScale(enabled = count > 0) {
+                    if (count > 0) {
+                        idx = (idx - 1 + count) % count
+                        controller.editor?.focusFindMatch(idx)
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
-            T("完成", size = 17.sp, weight = FontWeight.SemiBold, color = c.tint)
+            Icon(Ic.ChevronUp, if (count > 0) c.label else c.tertiary, 19.dp)
+        }
+        Box(
+            Modifier
+                .width(34.dp)
+                .height(38.dp)
+                .pressScale(enabled = count > 0) {
+                    if (count > 0) {
+                        idx = (idx + 1) % count
+                        controller.editor?.focusFindMatch(idx)
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Ic.ChevronDown, if (count > 0) c.label else c.tertiary, 19.dp)
+        }
+        Box(
+            Modifier
+                .padding(end = 4.dp)
+                .pressScale(onClick = onDone)
+                .padding(horizontal = 7.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            T("完成", size = 16.sp, weight = FontWeight.SemiBold, color = c.tint, maxLines = 1)
         }
     }
 }

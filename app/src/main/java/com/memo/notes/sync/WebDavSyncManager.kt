@@ -179,6 +179,140 @@ object WebDavSyncManager {
         NotesApp.instance.appScope.launch { syncNow(silent = silent) }
     }
 
+    /**
+     * 从 WebDAV 同步目录直接还原数据到本地（兼容原生无损模式与开放 Markdown 模式）：
+     * - [replaceLocal] = false（安全合并还原）：清除本机墓碑与增量基线，强制拉取云端全部笔记与附件合并到本机；
+     * - [replaceLocal] = true（云端覆盖还原）：用云端现有文件夹与备忘录完整覆盖本机非锁定笔记（原生模式支持直接覆盖；Markdown 模式自动先清空基线再全量拉回）。
+     */
+    suspend fun restoreFromCloud(replaceLocal: Boolean = false): Result<String> {
+        val app = NotesApp.instance
+        val cfg = config
+        if (!cfg.isConfigured) {
+            return Result.failure(WebDavException(0, "请先填写并保存 WebDAV 服务器配置"))
+        }
+        if (!hasNetwork(app)) {
+            return Result.failure(WebDavException(0, "当前无可用网络连接"))
+        }
+        return syncMutex.withLock {
+            pendingResync = false
+            debounceJob?.cancel()
+            debounceJob = null
+            state = SyncState.Syncing("正在连接 WebDAV 还原数据…", progress = 0.05f)
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val client = WebDavClient(cfg)
+                    if (cfg.mode == WebDavSyncMode.MARKDOWN) {
+                        MarkdownWebDavSync.clearBaseline(app)
+                        app.repo.clearSyncTombstones()
+                        if (replaceLocal) {
+                            app.repo.restoreFromBackup(
+                                folders = emptyList(),
+                                notes = emptyList(),
+                                replaceAll = true,
+                                includeLocked = cfg.syncLockedNotes,
+                                triggerSync = false,
+                            )
+                        }
+                        val summary = MarkdownWebDavSync.sync(app, cfg, client, silent = false) { nextState ->
+                            state = nextState
+                        }
+                        "已从云端还原 · $summary"
+                    } else {
+                        performNativeRestoreFromCloud(app, cfg, client, replaceLocal)
+                    }
+                }
+            }
+            result.fold(
+                onSuccess = { summary ->
+                    val doneAt = System.currentTimeMillis()
+                    lastSyncedAt = doneAt
+                    lastSummary = summary
+                    WebDavPrefs.saveLastSync(app, doneAt, summary)
+                    state = SyncState.Success(summary, doneAt)
+                    Result.success(summary)
+                },
+                onFailure = { e ->
+                    if (e is CancellationException) throw e
+                    val msg = (e as? WebDavException)?.userMessage ?: (e.message ?: "从云端还原失败")
+                    state = SyncState.Error(msg, System.currentTimeMillis())
+                    Result.failure(e)
+                },
+            )
+        }
+    }
+
+    private suspend fun performNativeRestoreFromCloud(
+        app: NotesApp,
+        cfg: WebDavConfig,
+        client: WebDavClient,
+        replaceLocal: Boolean,
+    ): String {
+        state = SyncState.Syncing("正在读取云端索引…", progress = 0.12f)
+        val manifestBytes = client.getBytes(cfg.childUrl(MANIFEST_FILE))
+            ?: throw WebDavException(404, "云端目录中未找到同步数据（manifest.json）")
+        if (manifestBytes.isEmpty()) throw WebDavException(0, "云端索引为空，暂无可还原数据")
+
+        val remote = parseManifest(manifestBytes)
+        val targetNotes = remote.notes.values.filter { cfg.syncLockedNotes || !it.locked }
+        if (targetNotes.isEmpty() && remote.folders.isEmpty()) {
+            throw WebDavException(0, "云端暂无可还原的备忘录")
+        }
+
+        val folderUpserts = remote.folders.values.map { rf ->
+            NotesRepository.RemoteFolderUpsert(rf.syncId, rf.name, rf.sort, rf.created, rf.updatedAt)
+        }
+        val noteUpserts = ArrayList<NotesRepository.RemoteNoteUpsert>(targetNotes.size)
+        val attachments = app.attachments
+        var restoredAtts = 0
+
+        targetNotes.forEachIndexed { idx, rn ->
+            val frac = 0.16f + 0.72f * ((idx + 1).toFloat() / targetNotes.size.coerceAtLeast(1))
+            state = SyncState.Syncing(
+                stage = "正在从云端还原备忘录 (${idx + 1}/${targetNotes.size})…",
+                progress = frac,
+                completed = idx + 1,
+                total = targetNotes.size,
+            )
+            val body = client.getBytes(cfg.childUrl("notes", "${rn.syncId}.bin")) ?: return@forEachIndexed
+            val doc = DocCodec.decode(body)
+            val docFiles = doc.attachments.filterIsInstance<ImageAttachment>().map { it.file }
+            for (f in (rn.files + docFiles).distinct()) {
+                val localFile = attachments.file(f)
+                if (!localFile.exists() || localFile.length() <= 0L) {
+                    val bytes = client.getBytes(cfg.childUrl("attachments", f))
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        attachments.saveRemoteBytes(f, bytes)
+                        restoredAtts++
+                    }
+                }
+            }
+            noteUpserts += NotesRepository.RemoteNoteUpsert(
+                syncId = rn.syncId,
+                folderSyncId = rn.folderSyncId,
+                body = body,
+                created = rn.created,
+                modified = rn.modified,
+                updatedAt = rn.updatedAt,
+                pinned = rn.pinned,
+                deleted = rn.deleted,
+                locked = rn.locked,
+            )
+        }
+
+        state = SyncState.Syncing("正在写入本机数据库…", progress = 0.94f)
+        val (_, writtenNotes) = app.repo.restoreFromBackup(
+            folders = folderUpserts,
+            notes = noteUpserts,
+            replaceAll = replaceLocal,
+            includeLocked = cfg.syncLockedNotes,
+            triggerSync = false,
+        )
+        state = SyncState.Syncing("还原完成", progress = 1f)
+        delay(200L)
+        return if (restoredAtts > 0) "已从 WebDAV 还原 $writtenNotes 篇备忘录（含 $restoredAtts 张图片）"
+        else "已从 WebDAV 还原 $writtenNotes 篇备忘录"
+    }
+
     suspend fun syncNow(silent: Boolean = false): Result<String> {
         val app = NotesApp.instance
         val cfg = config

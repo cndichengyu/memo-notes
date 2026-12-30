@@ -35,6 +35,7 @@ class NotesApp : Application() {
         com.memo.notes.security.PrivacyLock.init(this)
         com.memo.notes.ui.components.LiquidGlass.init(this)
         com.memo.notes.update.AppUpdateManager.init(this)
+        com.memo.notes.backup.BackupManager.init(this)
         AppChangelog.checkOnAppStart(this)
         repo = NotesRepository(this)
         repo.onLocalMutation = { com.memo.notes.sync.WebDavSyncManager.notifyLocalChange() }

@@ -1072,12 +1072,18 @@ fun BottomSearchBar(
                 if (query.isEmpty()) T("搜索", size = 17.sp, color = c.secondary)
                 BasicTextField(
                     value = query,
-                    onValueChange = onQuery,
+                    onValueChange = { next ->
+                        onQuery(next)
+                        if (next.isNotEmpty() && !active) onActive(true)
+                    },
                     singleLine = true,
                     textStyle = TextStyle(fontSize = 17.sp, color = c.label, fontFamily = com.memo.notes.editor.AppComposeFonts.family(null)),
                     cursorBrush = SolidColor(c.tint),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                    keyboardActions = KeyboardActions(onSearch = {
+                        if (query.isNotBlank() && !active) onActive(true)
+                        focus.clearFocus()
+                    }),
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(fr)

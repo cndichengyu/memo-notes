@@ -224,6 +224,7 @@ class MainActivity : ComponentActivity() {
         GpuRenderer.applyToWindow(this)
         PrivacyLock.onAppResume()
         com.memo.notes.sync.WebDavSyncManager.triggerOnForeground()
+        com.memo.notes.backup.BackupManager.checkDueOnForeground(this)
         com.memo.notes.update.AppUpdateManager.onAppResume(this)
     }
 

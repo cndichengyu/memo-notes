@@ -289,10 +289,11 @@ class ImageAttachmentSpan(
             this.paint.shader = BitmapShader(bmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
             shaderFor = bmp
         }
-        // 居中裁剪（超长图被限制高度时）
+        // 超长截图被限制高度时优先顶部对齐，方便直接浏览长截图开头内容；普通图片居中裁剪
         val scale = max(w.toFloat() / bmp.width, h.toFloat() / bmp.height)
         val dx = x + (w - bmp.width * scale) / 2f
-        val dy = (y - h) + (h - bmp.height * scale) / 2f
+        val isTallClipped = bmp.height * scale > h * 1.12f || imgHeight.toFloat() / imgWidth.coerceAtLeast(1) > 2.25f
+        val dy = if (isTallClipped) (y - h).toFloat() else (y - h) + (h - bmp.height * scale) / 2f
         matrix.setScale(scale, scale)
         matrix.postTranslate(dx, dy)
         this.paint.shader?.setLocalMatrix(matrix)

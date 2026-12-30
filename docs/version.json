@@ -1,20 +1,20 @@
 {
-  "versionCode": 12,
-  "versionName": "1.8.1",
-  "tag": "v1.8.1",
+  "versionCode": 13,
+  "versionName": "1.9.0",
+  "tag": "v1.9.0",
   "publishedDate": "2026-12-30",
-  "title": "v1.8.1 · 笔记图片无损保存到相册、多图滑动浏览与一键批量导出",
-  "notes": "• 笔记图片一键无损保存到本地相册：点开笔记内任意插图或手绘涂鸦，底部直接提供「保存图片」与「分享」按钮；原图字节直写系统相册（Pictures/MemoNotes），零二次压缩、保留原始分辨率与格式，Android 10+ 无需申请额外存储权限\n• 全屏图片查看器多图滑动与一键保存全部：单篇笔记包含多张图片时，支持在全屏看图页左右滑动切换、顶部显示页码指示与「保存全部」一键批量导出，同时优化了深色沉浸外观、单击隐藏工具栏、双击定点放大与边界限位\n• 编辑页「更多」菜单快捷导出图片：当笔记内包含图片时，右上角「…」菜单自动显示「保存图片到相册 / 保存全部图片」，无需逐张点开即可一键导出整篇笔记的全部插图；隐私笔记看图同步开启防截屏保护",
-  "apkName": "memo-notes-v1.8.1.apk",
-  "apkUrl": "https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk",
-  "apkSize": 29377058,
-  "apkSha256": "ed4d8eeaf0f78bea1573e63f212758cdab6fcf034e74c481f1d40a366965a8a2",
-  "releaseUrl": "https://github.com/cndichengyu/memo-notes/releases/tag/v1.8.1",
+  "title": "v1.9.0 · 长截图双击贴合屏幕、搜索上下跳转、MD/TXT/JSON 迁移与本地/云端定期备份",
+  "notes": "• 长截图高清保留与双击精准贴合屏幕：导入长截图不再压糊（保留清晰宽度，支持最高 16384px 高清分片解码），全屏双击直接平滑放大至左右贴合屏幕宽度并支持惯性滑动浏览，底部新增一键「满宽 / 全览」按钮\n• 搜索高亮与「上一个 / 下一个」精准定位：备忘录内查找新增「上一个 / 下一个」按钮与当前焦点亮橙金高亮；从全局搜索点击命中笔记自动展开查找栏高亮全部关键词并平滑滚至首处命中\n• 支持 MD / TXT / JSON 全格式导入导出：全库一键导出完整无损 JSON 备份、Markdown ZIP（含图片）与纯文本 TXT ZIP，单篇笔记亦可直接导出；支持多选导入 .md / .txt / .json / .zip，兼容常见第三方便签迁移\n• WebDAV 云端还原与本地/云端定期自动备份：支持直接从 WebDAV 同步目录一键合并/覆盖还原；新增本地定期自动备份更新（支持自定义目录与公共 Documents 防卸载丢失）、云端独立定期历史快照与连续输入 10 秒保底自动保存",
+  "apkName": "memo-notes-v1.9.0.apk",
+  "apkUrl": "https://github.com/cndichengyu/memo-notes/releases/download/v1.9.0/memo-notes-v1.9.0.apk",
+  "apkSize": 29442650,
+  "apkSha256": "29b34c3e2670f29babe379e069efb81b990cda17e83bad6fa5f70f38853c1ddf",
+  "releaseUrl": "https://github.com/cndichengyu/memo-notes/releases/tag/v1.9.0",
   "mirrors": [
-    "https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk",
-    "https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk",
-    "https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk",
-    "https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk",
-    "https://git.yylx.win/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk"
+    "https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.9.0/memo-notes-v1.9.0.apk",
+    "https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.9.0/memo-notes-v1.9.0.apk",
+    "https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.9.0/memo-notes-v1.9.0.apk",
+    "https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.9.0/memo-notes-v1.9.0.apk",
+    "https://git.yylx.win/https://github.com/cndichengyu/memo-notes/releases/download/v1.9.0/memo-notes-v1.9.0.apk"
   ]
 }

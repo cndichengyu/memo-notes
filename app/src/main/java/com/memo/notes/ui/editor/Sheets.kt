@@ -14,6 +14,9 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,6 +28,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateCentroidSize
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
@@ -71,7 +75,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -84,6 +87,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -119,10 +123,12 @@ import com.memo.notes.ui.components.pressScale
 import com.memo.notes.ui.components.rememberLiquidGlassBackdrop
 import com.memo.notes.ui.theme.DarkColors
 import com.memo.notes.ui.theme.LocalIos
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.hypot
 
 private val fullScreen = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
 
@@ -170,6 +176,9 @@ fun ImageViewer(
     val pagerState = rememberPagerState(initialPage = safeInitial) { files.size }
     var controlsVisible by remember { mutableStateOf(true) }
     var currentZoomed by remember { mutableStateOf(false) }
+    var currentIsLong by remember { mutableStateOf(false) }
+    var currentFittedWidth by remember { mutableStateOf(false) }
+    var fitWidthToggleSeq by remember { mutableIntStateOf(0) }
     var saving by remember { mutableStateOf(false) }
     var savingAll by remember { mutableStateOf(false) }
     var savedFile by remember { mutableStateOf<String?>(null) }
@@ -180,6 +189,8 @@ fun ImageViewer(
 
     LaunchedEffect(pagerState.currentPage) {
         currentZoomed = false
+        currentIsLong = false
+        currentFittedWidth = false
         backdropTick++
     }
     LaunchedEffect(savedFile) {
@@ -287,8 +298,13 @@ fun ImageViewer(
                                 file = files[0],
                                 widthPx = widthPx,
                                 isCurrent = true,
+                                fitWidthToggleSeq = fitWidthToggleSeq,
                                 onToggleControls = { controlsVisible = !controlsVisible },
-                                onZoomChanged = { currentZoomed = it },
+                                onZoomStateChanged = { zoomed, isLong, fitted ->
+                                    currentZoomed = zoomed
+                                    currentIsLong = isLong
+                                    currentFittedWidth = fitted
+                                },
                                 onTransformTick = { backdropTick++ },
                             )
                         } else {
@@ -303,8 +319,15 @@ fun ImageViewer(
                                     file = files[page],
                                     widthPx = widthPx,
                                     isCurrent = isCur,
+                                    fitWidthToggleSeq = if (isCur) fitWidthToggleSeq else 0,
                                     onToggleControls = { controlsVisible = !controlsVisible },
-                                    onZoomChanged = { if (isCur) currentZoomed = it },
+                                    onZoomStateChanged = { zoomed, isLong, fitted ->
+                                        if (isCur) {
+                                            currentZoomed = zoomed
+                                            currentIsLong = isLong
+                                            currentFittedWidth = fitted
+                                        }
+                                    },
                                     onTransformTick = { backdropTick++ },
                                 )
                             }
@@ -418,18 +441,30 @@ fun ImageViewer(
                             contentAlignment = Alignment.Center,
                         ) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                if (currentIsLong) {
+                                    ViewerActionPill(
+                                        icon = Ic.FitWidth,
+                                        label = if (currentFittedWidth) "全览" else "满宽",
+                                        tint = if (currentFittedWidth) DarkColors.tint else Color.White,
+                                        enabled = true,
+                                        compact = true,
+                                        onClick = { fitWidthToggleSeq++ },
+                                    )
+                                }
                                 ViewerActionPill(
                                     icon = if (isCurrentSaved) Ic.Check else Ic.Download,
                                     label = when {
                                         saving -> "保存中…"
                                         isCurrentSaved -> "已保存"
+                                        currentIsLong -> "保存"
                                         else -> "保存图片"
                                     },
                                     tint = if (isCurrentSaved) DarkColors.tint else Color.White,
                                     enabled = !saving && !savingAll,
+                                    compact = currentIsLong,
                                     onClick = { runWithStoragePermission(::saveCurrentImage) },
                                 )
                                 ViewerActionPill(
@@ -437,6 +472,7 @@ fun ImageViewer(
                                     label = "分享",
                                     tint = Color.White,
                                     enabled = !savingAll,
+                                    compact = currentIsLong,
                                     onClick = { shareAttachmentImage(ctx, currentFile, locked) },
                                 )
                             }
@@ -454,6 +490,7 @@ private fun ViewerActionPill(
     label: String,
     tint: Color,
     enabled: Boolean,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
@@ -467,14 +504,14 @@ private fun ViewerActionPill(
                 enabled = enabled,
                 onClick = onClick,
             )
-            .padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = if (compact) 16.dp else 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, if (enabled) tint else DarkColors.tertiary, 19.dp)
         T(
             text = label,
-            size = 15.5.sp,
+            size = if (compact) 15.sp else 15.5.sp,
             weight = FontWeight.SemiBold,
             color = if (enabled) tint else DarkColors.tertiary,
             maxLines = 1,
@@ -487,59 +524,168 @@ private fun ZoomableImagePage(
     file: String,
     widthPx: Int,
     isCurrent: Boolean,
+    fitWidthToggleSeq: Int,
     onToggleControls: () -> Unit,
-    onZoomChanged: (Boolean) -> Unit,
+    onZoomStateChanged: (zoomed: Boolean, isLong: Boolean, fittedWidth: Boolean) -> Unit,
     onTransformTick: () -> Unit,
 ) {
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val f = remember(file) { NotesApp.instance.attachments.file(file) }
-    var bmp by remember(file) { mutableStateOf<ImageBitmap?>(ImageCache.peekImageBitmap(f, null, widthPx)) }
+    var viewerImg by remember(file) { mutableStateOf<ImageCache.ViewerImage?>(ImageCache.peekViewerImage(f, widthPx)) }
     LaunchedEffect(file) {
-        if (bmp == null) {
-            ImageCache.getImageBitmap(f, null, widthPx) { b ->
-                if (b != null) {
-                    bmp = b
+        if (viewerImg == null) {
+            ImageCache.getViewerImage(f, widthPx) { loaded ->
+                if (loaded != null) {
+                    viewerImg = loaded
                     onTransformTick()
                 }
             }?.let {
-                bmp = it
+                viewerImg = it
                 onTransformTick()
             }
         }
     }
+
     var scale by remember(file) { mutableFloatStateOf(1f) }
     var offset by remember(file) { mutableStateOf(Offset.Zero) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
+    var animJob by remember(file) { mutableStateOf<Job?>(null) }
+
+    fun cancelAnim() {
+        animJob?.cancel()
+        animJob = null
+    }
+
+    fun fitMetrics(): QuadMetrics {
+        val img = viewerImg
+        if (img == null || viewport.width <= 0 || viewport.height <= 0) {
+            return QuadMetrics(0f, 0f, 1f, 1f, 6f)
+        }
+        val imgAspect = img.width.toFloat() / img.height.coerceAtLeast(1)
+        val vpW = viewport.width.toFloat()
+        val vpH = viewport.height.toFloat()
+        val vpAspect = vpW / vpH
+        val fitW = if (imgAspect > vpAspect) vpW else vpH * imgAspect
+        val fitH = if (imgAspect > vpAspect) vpW / imgAspect else vpH
+        val fitWidthScale = (vpW / fitW.coerceAtLeast(1f)).coerceAtLeast(1f)
+        val fitHeightScale = (vpH / fitH.coerceAtLeast(1f)).coerceAtLeast(1f)
+        val maxScale = maxOf(6f, fitWidthScale * 2.5f, fitHeightScale * 2.0f).coerceAtMost(24f)
+        return QuadMetrics(fitW, fitH, fitWidthScale, fitHeightScale, maxScale)
+    }
+
+    fun boundsFor(s: Float): Pair<Float, Float> {
+        val m = fitMetrics()
+        if (s <= 1.005f || viewport.width <= 0 || viewport.height <= 0 || m.fitW <= 0f) return 0f to 0f
+        val maxX = ((m.fitW * s - viewport.width) * 0.5f).coerceAtLeast(0f)
+        val maxY = ((m.fitH * s - viewport.height) * 0.5f).coerceAtLeast(0f)
+        return maxX to maxY
+    }
+
+    fun clampOffset(raw: Offset, s: Float): Offset {
+        val (maxX, maxY) = boundsFor(s)
+        if (maxX == 0f && maxY == 0f) return Offset.Zero
+        return Offset(raw.x.coerceIn(-maxX, maxX), raw.y.coerceIn(-maxY, maxY))
+    }
+
+    fun animateTransformTo(targetScale: Float, targetOffset: Offset) {
+        cancelAnim()
+        val startScale = scale
+        val startOffset = offset
+        val clampedEnd = clampOffset(targetOffset, targetScale)
+        animJob = scope.launch {
+            val anim = Animatable(0f)
+            anim.animateTo(1f, tween(250, easing = FastOutSlowInEasing)) {
+                val t = value
+                scale = startScale + (targetScale - startScale) * t
+                offset = Offset(
+                    startOffset.x + (clampedEnd.x - startOffset.x) * t,
+                    startOffset.y + (clampedEnd.y - startOffset.y) * t,
+                )
+                onTransformTick()
+            }
+            scale = targetScale
+            offset = clampedEnd
+            onTransformTick()
+        }
+    }
+
+    fun launchFling(vx: Float, vy: Float) {
+        val s = scale
+        if (s <= 1.01f) return
+        val (maxX, maxY) = boundsFor(s)
+        if (maxX <= 0f && maxY <= 0f) return
+        cancelAnim()
+        val decay = exponentialDecay<Float>(frictionMultiplier = 1.55f)
+        animJob = scope.launch {
+            val ax = Animatable(offset.x)
+            val ay = Animatable(offset.y)
+            ax.updateBounds(-maxX, maxX)
+            ay.updateBounds(-maxY, maxY)
+            val jobX = if (maxX > 0f && abs(vx) > 80f) {
+                launch {
+                    ax.animateDecay(vx, decay) {
+                        offset = Offset(value, offset.y)
+                        onTransformTick()
+                    }
+                }
+            } else null
+            val jobY = if (maxY > 0f && abs(vy) > 80f) {
+                launch {
+                    ay.animateDecay(vy, decay) {
+                        offset = Offset(offset.x, value)
+                        onTransformTick()
+                    }
+                }
+            } else null
+            jobX?.join()
+            jobY?.join()
+        }
+    }
 
     LaunchedEffect(isCurrent) {
         if (!isCurrent && (scale != 1f || offset != Offset.Zero)) {
+            cancelAnim()
             scale = 1f
             offset = Offset.Zero
         }
     }
-    LaunchedEffect(scale, isCurrent) {
-        if (isCurrent) onZoomChanged(scale > 1.01f)
+
+    LaunchedEffect(scale, viewerImg, viewport, isCurrent) {
+        if (!isCurrent) return@LaunchedEffect
+        val m = fitMetrics()
+        val isLong = m.fitWidthScale >= 1.35f
+        val fitted = isLong && scale >= m.fitWidthScale * 0.92f
+        onZoomStateChanged(scale > 1.01f, isLong, fitted)
     }
 
-    fun clampOffset(raw: Offset, s: Float): Offset {
-        val img = bmp
-        if (s <= 1.01f || viewport.width <= 0 || viewport.height <= 0 || img == null) return Offset.Zero
-        val imgAspect = img.width.toFloat() / img.height.coerceAtLeast(1)
-        val vpAspect = viewport.width.toFloat() / viewport.height.coerceAtLeast(1)
-        val fitW = if (imgAspect > vpAspect) viewport.width.toFloat() else viewport.height.toFloat() * imgAspect
-        val fitH = if (imgAspect > vpAspect) viewport.width.toFloat() / imgAspect else viewport.height.toFloat()
-        val maxX = ((fitW * s - viewport.width) * 0.5f).coerceAtLeast(0f)
-        val maxY = ((fitH * s - viewport.height) * 0.5f).coerceAtLeast(0f)
-        return Offset(raw.x.coerceIn(-maxX, maxX), raw.y.coerceIn(-maxY, maxY))
+    // 底部「满宽 / 全览」按钮触发：长截图一键贴合屏幕宽度并自动对齐顶部，方便从头阅读
+    LaunchedEffect(fitWidthToggleSeq) {
+        if (!isCurrent || fitWidthToggleSeq <= 0) return@LaunchedEffect
+        val m = fitMetrics()
+        if (m.fitWidthScale < 1.25f) return@LaunchedEffect
+        if (scale >= m.fitWidthScale * 0.92f) {
+            animateTransformTo(1f, Offset.Zero)
+        } else {
+            val target = m.fitWidthScale.coerceAtMost(m.maxScale)
+            val (_, maxY) = boundsFor(target)
+            animateTransformTo(target, Offset(0f, maxY))
+        }
     }
 
     Box(
         Modifier
             .fillMaxSize()
             .onSizeChanged { viewport = it }
-            .pointerInput(file, viewport) {
+            .pointerInput(file, viewport, viewerImg) {
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    cancelAnim()
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
                     var pastSlop = false
+                    var usedMultiTouch = false
+                    var pannedSingle = false
                     var zoomAccum = 1f
                     var panAccum = Offset.Zero
                     val touchSlop = viewConfiguration.touchSlop
@@ -550,6 +696,11 @@ private fun ZoomableImagePage(
                         val zoomChange = event.calculateZoom()
                         val panChange = event.calculatePan()
                         val multiTouch = pressed.size >= 2
+                        if (multiTouch) usedMultiTouch = true
+                        if (pressed.size == 1 && !usedMultiTouch) {
+                            val ch = pressed[0]
+                            tracker.addPosition(ch.uptimeMillis, ch.position)
+                        }
                         if (!pastSlop) {
                             zoomAccum *= zoomChange
                             panAccum += panChange
@@ -561,53 +712,116 @@ private fun ZoomableImagePage(
                             }
                         }
                         if (pastSlop && (multiTouch || scale > 1.01f)) {
-                            val nextScale = (scale * zoomChange).coerceIn(1f, 6f)
-                            val nextOffset = if (nextScale <= 1.01f) Offset.Zero else clampOffset(offset + panChange, nextScale)
+                            val m = fitMetrics()
+                            val oldScale = scale
+                            val nextScale = (oldScale * zoomChange).coerceIn(1f, m.maxScale)
+                            val nextOffset = if (nextScale <= 1.005f) {
+                                Offset.Zero
+                            } else if (multiTouch && abs(nextScale - oldScale) > 0.0005f) {
+                                // 双指以两指中点为焦点精准缩放
+                                val center = Offset(viewport.width * 0.5f, viewport.height * 0.5f)
+                                val centroid = event.calculateCentroid(useCurrent = true)
+                                val ratio = nextScale / oldScale
+                                val focal = (offset + (center - centroid)) * ratio - (center - centroid) + panChange
+                                clampOffset(focal, nextScale)
+                            } else {
+                                if (!multiTouch) pannedSingle = true
+                                clampOffset(offset + panChange, nextScale)
+                            }
                             scale = nextScale
                             offset = nextOffset
                             onTransformTick()
                             event.changes.forEach { if (it.positionChanged()) it.consume() }
                         }
                     } while (event.changes.any { it.pressed })
+
+                    // 单指拖动松手时触发自然惯性滚动，浏览长截图更顺滑
+                    if (pannedSingle && !usedMultiTouch && scale > 1.01f) {
+                        val vel = tracker.calculateVelocity()
+                        if (hypot(vel.x, vel.y) > 120f) {
+                            launchFling(vel.x, vel.y)
+                        }
+                    }
                 }
             }
-            .pointerInput(file, viewport) {
+            .pointerInput(file, viewport, viewerImg) {
                 detectTapGestures(
                     onTap = { onToggleControls() },
                     onDoubleTap = { tap ->
-                        if (scale > 1.05f) {
-                            scale = 1f
-                            offset = Offset.Zero
-                        } else {
-                            val target = 2.5f
-                            val center = Offset(viewport.width * 0.5f, viewport.height * 0.5f)
-                            val desired = (center - tap) * (target - 1f)
-                            scale = target
-                            offset = clampOffset(desired, target)
+                        val img = viewerImg ?: return@detectTapGestures
+                        val m = fitMetrics()
+                        val imgAspect = img.width.toFloat() / img.height.coerceAtLeast(1)
+                        val isTallLong = m.fitWidthScale >= 1.25f
+                        val isUltraWide = !isTallLong && m.fitHeightScale >= 2.2f && imgAspect >= 2.0f
+                        val preferredScale = when {
+                            isTallLong -> m.fitWidthScale.coerceAtMost(m.maxScale)
+                            isUltraWide -> m.fitHeightScale.coerceAtMost(m.maxScale)
+                            else -> 2.5f.coerceAtMost(m.maxScale)
                         }
-                        onTransformTick()
+                        val alreadyAtTarget = when {
+                            isTallLong -> scale >= preferredScale * 0.92f
+                            isUltraWide -> scale >= preferredScale * 0.92f
+                            else -> scale > 1.05f
+                        }
+                        if (alreadyAtTarget) {
+                            animateTransformTo(1f, Offset.Zero)
+                        } else {
+                            val center = Offset(viewport.width * 0.5f, viewport.height * 0.5f)
+                            val desired = (center - tap) * (preferredScale - 1f)
+                            animateTransformTo(preferredScale, desired)
+                        }
                     },
                 )
             },
         contentAlignment = Alignment.Center,
     ) {
-        bmp?.let {
-            Image(
-                it,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
+        val img = viewerImg
+        val m = fitMetrics()
+        if (img != null && m.fitW > 0f && m.fitH > 0f) {
+            val boxW = with(density) { m.fitW.toDp() }
+            val boxH = with(density) { m.fitH.toDp() }
+            Box(
+                Modifier
+                    .size(boxW, boxH)
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
                         translationX = offset.x
                         translationY = offset.y
                     },
-            )
+            ) {
+                if (img.tiles.size == 1) {
+                    Image(
+                        bitmap = img.tiles[0],
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        for (tile in img.tiles) {
+                            val weight = tile.height.toFloat().coerceAtLeast(1f)
+                            Image(
+                                bitmap = tile,
+                                contentDescription = null,
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier.fillMaxWidth().weight(weight),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
+
+private data class QuadMetrics(
+    val fitW: Float,
+    val fitH: Float,
+    val fitWidthScale: Float,
+    val fitHeightScale: Float,
+    val maxScale: Float,
+)
 
 // ============================================================ 表格编辑
 

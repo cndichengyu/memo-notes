@@ -82,6 +82,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
     private var modified = System.currentTimeMillis()
     private var editGen = 0L
     private var savedGen = 0L
+    private var lastAutoSaveMs = 0L
     private var saveJob: Job? = null
     private var closed = false
 
@@ -169,9 +170,19 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
         if (!loaded || !docBound || closed) return
         editGen++
         if (LiquidGlass.enabled) drawVersion++
+        val now = System.currentTimeMillis()
+        // 连续输入期间每 10 秒保底自动保存一次，停顿 0.6 秒立即落盘，杜绝意外丢稿
+        if (lastAutoSaveMs > 0L && now - lastAutoSaveMs >= 10_000L) {
+            lastAutoSaveMs = now
+            saveJob?.cancel()
+            saveJob = main.launch { saveNow() }
+            return
+        }
+        if (lastAutoSaveMs == 0L) lastAutoSaveMs = now
         saveJob?.cancel()
         saveJob = main.launch {
             delay(600)
+            lastAutoSaveMs = System.currentTimeMillis()
             saveNow()
         }
     }

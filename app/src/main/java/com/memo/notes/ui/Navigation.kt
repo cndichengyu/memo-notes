@@ -55,6 +55,7 @@ sealed interface Route {
         val noteId: Long?,
         val folderId: Long,
         val initialLocked: Boolean = false,
+        val initialFindQuery: String? = null,
         val token: Long = seq.incrementAndGet(),
     ) : Route {
         override val key = "editor:$token"

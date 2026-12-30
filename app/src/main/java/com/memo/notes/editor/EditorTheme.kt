@@ -33,8 +33,9 @@ class EditorTheme(context: Context, val dark: Boolean, val fontVersion: Int = Ap
     val placeholder = if (dark) 0xFF2C2C2E.toInt() else 0xFFEFEFF2.toInt()
     val tableBorder = if (dark) 0xFF48484A.toInt() else 0xFFD1D1D6.toInt()
     val tableHeaderBg = if (dark) 0xFF1C1C1E.toInt() else 0xFFF7F7F8.toInt()
-    val findColor = if (dark) 0x99FFD426.toInt() else 0xAAFFD426.toInt()
-    val findCurrentColor = if (dark) 0xFFFF9F0A.toInt() else 0xFFFFC62E.toInt()
+    // 搜索命中高亮：普通命中柔和淡金底，当前聚焦项醒目暖橙金底，便于上一处/下一处快速扫视
+    val findColor = if (dark) 0x7AFFE066.toInt() else 0x80FFE066.toInt()
+    val findCurrentColor = if (dark) 0xFFFF9F0A.toInt() else 0xFFFFB300.toInt()
 
     /** iOS 18 备忘录的 5 种文字颜色：紫、粉、橙、薄荷、蓝 */
     val palette: IntArray = if (dark) intArrayOf(

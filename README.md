@@ -30,11 +30,11 @@
 
 官网与应用内更新均内置**国内多节点自动测速 + 4 线程分片高速下载**，国内用户推荐优先使用下方高速加速线路（或前往 [官网](https://cndichengyu.github.io/memo-notes/) 自动测速下载）：
 
-- **[国内高速线路 1（推荐）](https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk)**
-- **[国内高速线路 2](https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk)**
-- **[国内高速线路 3](https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk)**
-- **[国内高速线路 4](https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk)**
-- **[GitHub 官方直链 (memo-notes-v1.8.1.apk)](https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk)** · [查看全部 Releases 版本](https://github.com/cndichengyu/memo-notes/releases/latest)
+- **[国内高速线路 1（推荐）](https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.9.0/memo-notes-v1.9.0.apk)**
+- **[国内高速线路 2](https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.9.0/memo-notes-v1.9.0.apk)**
+- **[国内高速线路 3](https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.9.0/memo-notes-v1.9.0.apk)**
+- **[国内高速线路 4](https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.9.0/memo-notes-v1.9.0.apk)**
+- **[GitHub 官方直链 (memo-notes-v1.9.0.apk)](https://github.com/cndichengyu/memo-notes/releases/download/v1.9.0/memo-notes-v1.9.0.apk)** · [查看全部 Releases 版本](https://github.com/cndichengyu/memo-notes/releases/latest)
 
 - **系统要求**：Android 8.0（API 26）及以上
 - **字体与表情**：内置字体与 Fluent 渐变表情依赖 Android 10（API 29）的自定义字体回退接口，应用内支持随时切换为系统自带字体或系统自带表情；Android 8 / 9 设备自动使用系统默认样式
@@ -89,10 +89,10 @@
   - 字符格式：粗体、斜体、下划线、删除线，以及紫 / 粉 / 橙 / 绿 / 蓝五色文字与背景高亮
   - 列表与排版：项目符号、短横线、自动编号列表、可点击勾选清单、块引用与多级缩进（最多 8 级）
   - 快捷输入：行首输入 `- `、`* ` 或 `1. ` 自动转换为对应列表
-  - 编辑辅助：快照级撤销 / 重做、备忘录内查找与逐项定位、自动识别并打开链接；支持接收其他应用通过系统分享发来的 HTML 富文本、Markdown、纯文本、表格与单/多张图片，同时支持外部剪贴板 HTML 富文本粘贴与带 HTML 格式的双向分享
+  - 编辑辅助：快照级撤销 / 重做、实时自动保存（停顿 0.6 秒、连续输入每 10 秒保底落盘与切后台自动保存）、备忘录内查找高亮并支持**上一个 / 下一个**循环跳转定位、自动识别并打开链接；支持接收其他应用通过系统分享发来的 HTML 富文本、Markdown、纯文本、表格与单/多张图片，同时支持外部剪贴板 HTML 富文本粘贴与带 HTML 格式的双向分享
   - 顺滑编辑转场：底栏与键盘悬浮工具栏平滑上抬形变、`Aa` 格式面板与五色调色板弹性展开收起、插入/更多菜单双向液态绽放回缩，键盘与格式面板互切无跳动
 - **图片、表格与手绘**
-  - **图片附件与全屏看图**：支持从相册选择或拍照插入；点按图片进入沉浸深色全屏看图，支持双指缩放、双击定点放大、多图左右滑动切换、**原图无损保存至系统相册**、**一键保存全部图片**与**系统原图分享**；编辑页右上角「更多」菜单亦可一键导出整篇笔记的全部插图
+  - **图片附件与长截图全屏看图**：支持从相册选择或拍照插入，长截图自动保留原始清晰宽度（支持最高 16384px 高清分片解码不发糊）；点按进入沉浸深色全屏看图，支持**双击精准放大至屏幕贴合宽度**、一键「满宽 / 全览」顶部对齐、双指定点缩放、惯性滑动浏览、多图左右切换、**原图无损保存至系统相册**、**一键保存全部图片**与**系统原图分享**；编辑页右上角「更多」菜单亦可一键导出整篇笔记的全部插图
   - **可编辑表格**：正文中内嵌表格卡片，点按进入全屏表格编辑器，支持自由增删行列
   - **手绘涂鸦**：内置全屏手绘画板，提供 6 色画笔、橡皮擦及撤销 / 重做，完成后自动裁边并插回正文
 - **清爽高效的组织方式**
@@ -100,7 +100,11 @@
   - 列表按时间自动分组（置顶 / 今天 / 昨天 / 前 7 天 / 前 30 天 / 按月），支持列表与画廊双视图切换
   - 支持按编辑日期、创建日期、标题排序；支持左滑快捷置顶 / 移动 / 删除；列表与画廊双视图均支持**长按直接进入多选模式**，可一键全选、批量移动、删除、置顶、移入隐私笔记，或将多篇备忘录智能合并分享（含富文本 HTML，超大批量自动导出为标准 Markdown 文件）
   - 内置「最近删除」回收站，30 天后自动清理，并自动回收未引用的附件图片
-  - 全文搜索实时高亮匹配关键词，支持将备忘录作为纯文本分享到其他应用
+  - 全文搜索实时高亮匹配关键词，从全局搜索点击命中备忘录自动展开正文查找栏高亮全部命中并平滑滚至首处结果，配合**上一个 / 下一个**按钮逐处定位
+- **全格式导入导出与本地/云端定期自动备份（防数据丢失）**
+  - **支持导入导出 MD / TXT / JSON / ZIP**：全库可一键导出完整无损 JSON 备份（含文件夹、富文本与图片）、按文件夹归档的 Markdown ZIP（含 `assets/` 图片）或纯文本 TXT ZIP；编辑页「更多」菜单支持单篇导出 `.md` / `.txt` / `.json`；支持多选导入 `.md` / `.txt` / `.json` / `.zip`，自动兼容常见第三方便签软件导出的 JSON 结构批量迁移
+  - **本地定期自动备份更新**：支持按 **每 6 小时 / 每天 / 每 3 天 / 每周** 自动生成滚动快照（自动保留最近 3 / 5 / 10 份并同步更新最新副本），默认同步写入公共 `Documents/MemoNotes/Backups/`（卸载应用不丢）并支持自定义 SAF 本机备份目录，应用内随时浏览快照一键合并或覆盖还原
+  - **WebDAV 云端还原与定期历史快照**：支持从 WebDAV 同步目录（原生无损 / 开放 Markdown 双模式）一键合并或覆盖还原全部备忘录与图片；并支持开启 **云端定期自动备份快照**（独立保存至 `/<同步目录>/backups/`，与实时同步隔离，防止误删同步导致云端数据一并丢失）
 - **WebDAV 双向云同步（可选 · 原生无损 / 开放 Markdown 双模式）**
   - 在「设置 → 云端同步 → WebDAV 同步」中按需配置，内置 **坚果云 / Nextcloud / Alist & NAS / 自定义** 快捷预设，支持实时测试连接与友好中文错误诊断
   - **原生无损模式**：完整保留多级富文本、五色文字/高亮、手绘涂鸦、置顶与回收站状态，支持删除墓碑双向传播，适合安卓多设备同步与云盘备份
@@ -163,6 +167,7 @@ app/src/main/
 │   ├── emoji/          # MemoEmoji.ttf（Fluent Color 矢量渲染位图字体）及 MIT 许可
 │   └── fonts/          # HarmonyOS Sans SC、Inter 字体文件及对应许可
 └── java/com/memo/notes/
+    ├── backup/         # MD/TXT/JSON/ZIP 全格式导入导出（DataTransfer）、本地与云端定期快照管理（BackupManager）与定时服务（BackupJobService）
     ├── core/           # 多核隔离线程池（AppExecutors）与原生 GPU / 120Hz 高刷渲染控制器（GpuRenderer）
     ├── doc/            # 文档模型（NoteDoc）、二进制编解码（DocCodec）、双向 Markdown 编解码（MarkdownCodec）与富文本分享解析（RichTextImporter）
     ├── data/           # SQLite WAL 内存映射数据库、单事务批量 Repository、图片附件存储与清理

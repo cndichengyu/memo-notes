@@ -146,6 +146,7 @@ fun NotesScreen(
     onToggleSidebar: (() -> Unit)? = null,
     onBackToFolders: (() -> Unit)? = null,
     onOpenNote: ((NoteSummary) -> Unit)? = null,
+    onOpenSearchNote: ((Long, Long, String?) -> Unit)? = null,
     onComposeNote: ((Long, Boolean) -> Unit)? = null,
 ) {
     val c = LocalIos.current
@@ -323,8 +324,8 @@ fun NotesScreen(
                     ref = ref,
                     nav = nav,
                     padding = PaddingValues(top = statusTop + 8.dp, bottom = navBottom + 90.dp),
-                    onOpenNote = onOpenNote?.let { cb ->
-                        { id, fid ->
+                    onOpenNote = onOpenSearchNote ?: onOpenNote?.let { cb ->
+                        { id, fid, _ ->
                             val match = list.orEmpty().firstOrNull { it.id == id }
                             if (match != null) cb(match)
                             else cb(NoteSummary(id, fid, "", "", 0L, 0L, false, null, null, null, false))
@@ -811,7 +812,7 @@ fun SearchResults(
     ref: FolderRef,
     nav: Navigator,
     padding: PaddingValues,
-    onOpenNote: ((Long, Long) -> Unit)? = null,
+    onOpenNote: ((Long, Long, String?) -> Unit)? = null,
 ) {
     val c = LocalIos.current
     val repo = NotesApp.instance.repo
@@ -847,8 +848,9 @@ fun SearchResults(
                     trash = n.deleted != null, showFolder = true, selecting = false, isSelected = false,
                     openKey = openKey, actions = noop,
                     onOpen = {
-                        if (onOpenNote != null) onOpenNote(n.id, n.folderId)
-                        else nav.push(Route.Editor(n.id, n.folderId))
+                        val trimmed = query.trim().takeIf { it.isNotEmpty() }
+                        if (onOpenNote != null) onOpenNote(n.id, n.folderId, trimmed)
+                        else nav.push(Route.Editor(n.id, n.folderId, initialFindQuery = trimmed))
                     }, onLongPress = {},
                     highlight = query, interactiveActions = false,
                 )

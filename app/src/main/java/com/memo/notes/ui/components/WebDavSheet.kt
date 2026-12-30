@@ -43,6 +43,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.memo.notes.NotesApp
+import com.memo.notes.backup.BackupManager
 import com.memo.notes.sync.SyncState
 import com.memo.notes.sync.WebDavConfig
 import com.memo.notes.sync.WebDavException
@@ -103,6 +105,7 @@ fun WebDavSheet(onDismiss: () -> Unit) {
     var testing by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var confirmDisconnect by remember { mutableStateOf(false) }
+    var confirmRestore by remember { mutableStateOf(false) }
 
     fun draftConfig(forceEnable: Boolean = enabled) = WebDavConfig(
         enabled = forceEnable,
@@ -426,6 +429,71 @@ fun WebDavSheet(onDismiss: () -> Unit) {
                 }
             }
 
+            // 云端定期快照备份 + 一键从 WebDAV 还原数据
+            if (saved.isConfigured) {
+                val bkCfg = BackupManager.config
+                val davBusy = testing || WebDavSyncManager.isSyncing || BackupManager.cloudBusy
+                Box(Modifier.clip(RoundedCornerShape(20.dp))) {
+                    Column {
+                        GroupedRow(
+                            first = true, last = false,
+                            modifier = Modifier.heightIn(min = 56.dp),
+                            onClick = { BackupManager.updateConfig(context) { it.copy(cloudAutoEnabled = !it.cloudAutoEnabled) } },
+                        ) {
+                            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                                T("云端定期自动备份快照", size = 15.sp)
+                                T(
+                                    if (BackupManager.lastCloudAt > 0L) "已备份：${formatSyncTime(BackupManager.lastCloudAt)}（${bkCfg.cloudInterval.label}）"
+                                    else "定期在 /${saved.remoteDir}/backups/ 留存独立快照，防误删丢失",
+                                    size = 12.sp,
+                                    color = c.secondary,
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            IosSwitch(
+                                checked = bkCfg.cloudAutoEnabled,
+                                onCheckedChange = { on -> BackupManager.updateConfig(context) { it.copy(cloudAutoEnabled = on) } },
+                            )
+                        }
+                        GroupedRow(
+                            first = false, last = false,
+                            modifier = Modifier.heightIn(min = 52.dp),
+                            onClick = if (davBusy) null else ({
+                                feedback = null
+                                scope.launch {
+                                    val res = BackupManager.runCloudBackupNow(NotesApp.instance)
+                                    feedback = res.fold(
+                                        onSuccess = { true to it.summary },
+                                        onFailure = { e -> false to ((e as? WebDavException)?.userMessage ?: (e.message ?: "云端备份失败")) },
+                                    )
+                                }
+                            }),
+                        ) {
+                            Icon(Ic.Backup, if (davBusy) c.secondary else c.tint, 19.dp)
+                            Spacer(Modifier.width(10.dp))
+                            T(
+                                if (BackupManager.cloudBusy) "正在上传云端快照…" else "立即创建云端备份快照",
+                                size = 15.sp,
+                                color = if (davBusy) c.secondary else c.tint,
+                            )
+                        }
+                        GroupedRow(
+                            first = false, last = true,
+                            modifier = Modifier.heightIn(min = 54.dp),
+                            onClick = if (davBusy) null else ({ confirmRestore = true }),
+                        ) {
+                            Icon(Ic.Restore, if (davBusy) c.secondary else c.tint, 19.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                                T("从 WebDAV 还原数据", size = 15.sp, color = if (davBusy) c.secondary else c.label)
+                                T("强制从云端拉回全部文件夹、备忘录与图片到本地", size = 12.sp, color = c.secondary)
+                            }
+                            Icon(Ic.ChevronRight, c.tertiary, 15.dp)
+                        }
+                    }
+                }
+            }
+
             if (saved.isConfigured) {
                 Box(
                     Modifier
@@ -491,6 +559,39 @@ fun WebDavSheet(onDismiss: () -> Unit) {
                 )
             }
         }
+    }
+
+    if (confirmRestore) {
+        IosAlert(
+            title = "从 WebDAV 还原数据？",
+            message = "将从云端 /${saved.remoteDir}/（${saved.mode.label}）拉取全部备忘录与图片附件。\n\n「合并还原」保留本机其他笔记；「云端覆盖本机」将清空本机普通笔记并以云端数据为准。",
+            onDismiss = { confirmRestore = false },
+            buttons = listOf(
+                AlertButton("合并还原（推荐）", AlertButton.Kind.Primary) {
+                    confirmRestore = false
+                    feedback = null
+                    scope.launch {
+                        val res = WebDavSyncManager.restoreFromCloud(replaceLocal = false)
+                        feedback = res.fold(
+                            onSuccess = { true to it },
+                            onFailure = { e -> false to ((e as? WebDavException)?.userMessage ?: (e.message ?: "从云端还原失败")) },
+                        )
+                    }
+                },
+                AlertButton("云端覆盖本机", AlertButton.Kind.Destructive) {
+                    confirmRestore = false
+                    feedback = null
+                    scope.launch {
+                        val res = WebDavSyncManager.restoreFromCloud(replaceLocal = true)
+                        feedback = res.fold(
+                            onSuccess = { true to it },
+                            onFailure = { e -> false to ((e as? WebDavException)?.userMessage ?: (e.message ?: "从云端还原失败")) },
+                        )
+                    }
+                },
+                AlertButton("取消", AlertButton.Kind.Cancel) { confirmRestore = false },
+            ),
+        )
     }
 
     if (confirmDisconnect) {

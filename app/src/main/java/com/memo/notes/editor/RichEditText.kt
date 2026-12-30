@@ -1183,9 +1183,30 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
 
     fun revealOffset(off: Int) {
         val l = layout ?: return
-        val line = l.getLineForOffset(off.coerceIn(0, text!!.length))
+        val s = text ?: return
+        val line = l.getLineForOffset(off.coerceIn(0, s.length))
+        val lineTopInEdit = l.getLineTop(line) + totalPaddingTop
+        // 优先平滑滚动外层 NestedScrollView，使命中行舒适停在屏幕上部 1/3 处（避开顶部悬浮查找栏）
+        var scroller: androidx.core.widget.NestedScrollView? = null
+        var yInScroller = lineTopInEdit
+        var cur: android.view.View = this
+        while (true) {
+            val p = cur.parent as? android.view.View ?: break
+            yInScroller += cur.top
+            if (p is androidx.core.widget.NestedScrollView) {
+                scroller = p
+                break
+            }
+            cur = p
+        }
+        if (scroller != null && scroller.height > 0) {
+            val topSafeOffset = maxOf((scroller.height * 0.34f).toInt(), theme.dp(170f).toInt())
+            val targetY = (yInScroller - topSafeOffset).coerceAtLeast(0)
+            scroller.smoothScrollTo(0, targetY)
+            return
+        }
         val pad = theme.dp(120f).toInt()
-        requestRectangleOnScreen(Rect(0, l.getLineTop(line) + totalPaddingTop - pad, width, l.getLineBottom(line) + totalPaddingTop + pad), false)
+        requestRectangleOnScreen(Rect(0, lineTopInEdit - pad, width, l.getLineBottom(line) + totalPaddingTop + pad), false)
     }
 
     fun moveCursorToEnd() {

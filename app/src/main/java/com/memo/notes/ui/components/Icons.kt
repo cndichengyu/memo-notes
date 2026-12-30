@@ -53,6 +53,7 @@ object Ic {
     val ChevronLeft = icon("chevronLeft", 2.3f) { moveTo(15f, 4.5f); lineTo(7.5f, 12f); lineTo(15f, 19.5f) }
     val ChevronRight = icon("chevronRight", 2.2f) { moveTo(9f, 5f); lineTo(16f, 12f); lineTo(9f, 19f) }
     val ChevronDown = icon("chevronDown", 2.2f) { moveTo(5f, 9f); lineTo(12f, 16f); lineTo(19f, 9f) }
+    val ChevronUp = icon("chevronUp", 2.2f) { moveTo(5f, 15f); lineTo(12f, 8f); lineTo(19f, 15f) }
 
     val Folder = icon("folder", 1.7f) {
         moveTo(3f, 6.5f)
@@ -456,6 +457,36 @@ object Ic {
         lineTo(17.4f, 20f)
         arcTo(1.8f, 1.8f, 0f, false, false, 19.2f, 18.2f)
         lineTo(19.2f, 16.5f)
+    }
+
+    /** 全屏看图：长图适配屏幕宽度（左右展开箭头） */
+    val FitWidth = icon("fitWidth", 1.8f) {
+        moveTo(3.5f, 6f); lineTo(3.5f, 18f)
+        moveTo(20.5f, 6f); lineTo(20.5f, 18f)
+        moveTo(7f, 12f); lineTo(17f, 12f)
+        moveTo(9.8f, 9.2f); lineTo(7f, 12f); lineTo(9.8f, 14.8f)
+        moveTo(14.2f, 9.2f); lineTo(17f, 12f); lineTo(14.2f, 14.8f)
+    }
+
+    /** 备份与迁移（时间回溯 / 备份胶囊） */
+    val Backup = icon("backup", 1.8f) {
+        moveTo(4.5f, 12f)
+        arcTo(7.5f, 7.5f, 0f, true, true, 6.9f, 17.5f)
+        moveTo(4.5f, 7.2f); lineTo(4.5f, 12f); lineTo(9.2f, 12f)
+        moveTo(12f, 8.2f); lineTo(12f, 12.2f); lineTo(15f, 13.8f)
+    }
+
+    /** 导入文件图标 */
+    val ImportFile = icon("importFile", 1.8f) {
+        moveTo(6f, 3.5f); lineTo(14f, 3.5f); lineTo(18.5f, 8f); lineTo(18.5f, 19f)
+        arcTo(1.5f, 1.5f, 0f, false, true, 17f, 20.5f)
+        lineTo(6f, 20.5f)
+        arcTo(1.5f, 1.5f, 0f, false, true, 4.5f, 19f)
+        lineTo(4.5f, 5f)
+        arcTo(1.5f, 1.5f, 0f, false, true, 6f, 3.5f)
+        close()
+        moveTo(11.5f, 10f); lineTo(11.5f, 16.5f)
+        moveTo(8.8f, 13.8f); lineTo(11.5f, 16.5f); lineTo(14.2f, 13.8f)
     }
 
     /** iPadOS 备忘录侧栏展开/收起图标（sidebar.left） */

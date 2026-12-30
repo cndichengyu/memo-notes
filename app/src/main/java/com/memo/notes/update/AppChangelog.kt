@@ -34,20 +34,24 @@ object AppChangelog {
     private const val KEY_OTA_TITLE = "changelog_ota_title"
     private const val KEY_OTA_NOTES = "changelog_ota_notes"
 
-    private const val BUILTIN_VERSION = "1.8.1"
-    private const val BUILTIN_HEADLINE = "笔记图片无损保存到相册、多图滑动浏览与一键批量导出"
+    private const val BUILTIN_VERSION = "1.9.0"
+    private const val BUILTIN_HEADLINE = "长截图双击贴合屏幕、搜索上下跳转高亮、全格式导入导出与本地/云端定期自动备份"
     private val BUILTIN_HIGHLIGHTS = listOf(
         ChangeHighlight(
-            title = "笔记图片一键无损保存到本地相册",
-            detail = "点开笔记内任意插图或手绘涂鸦，底部直接提供「保存图片」与「分享」按钮；原图字节直写系统相册（Pictures/MemoNotes），零二次压缩、保留原始分辨率与格式，Android 10+ 无需申请额外存储权限。",
+            title = "长截图高清保留与双击精准贴合屏幕",
+            detail = "导入长截图不再压糊（保留原清晰宽度，支持最高 16384px 高清分片解码），全屏双击直接平滑放大至左右贴合屏幕宽度并支持惯性滑动浏览，底部新增一键「满宽 / 全览」按钮。",
         ),
         ChangeHighlight(
-            title = "全屏图片查看器多图滑动与一键保存全部",
-            detail = "单篇笔记包含多张图片时，支持在全屏看图页左右滑动切换、顶部显示页码指示与「保存全部」一键批量导出，同时优化了深色沉浸外观、单击隐藏工具栏、双击定点放大与边界限位。",
+            title = "搜索高亮与「上一个 / 下一个」精准定位",
+            detail = "备忘录内查找新增「上一个 / 下一个」按钮与当前焦点高亮；从全局搜索点击命中笔记自动展开查找栏高亮全部关键词并平滑滚至首处命中。",
         ),
         ChangeHighlight(
-            title = "编辑页「更多」菜单快捷导出图片",
-            detail = "当笔记内包含图片时，右上角「…」菜单自动显示「保存图片到相册 / 保存全部图片」，无需逐张点开即可一键导出整篇笔记的全部插图；隐私笔记看图同步开启防截屏保护。",
+            title = "支持 MD / TXT / JSON 全格式导入导出",
+            detail = "新增全库导出为无损 JSON 备份、Markdown ZIP（含图片）与纯文本 TXT ZIP，单篇笔记亦可直接导出；支持多选导入 .md / .txt / .json / .zip，兼容常见第三方便签导出数据迁移。",
+        ),
+        ChangeHighlight(
+            title = "WebDAV 云端还原与本地/云端定期自动备份",
+            detail = "支持直接从 WebDAV 同步目录一键合并/覆盖还原；新增本地定期自动备份更新（支持自定义目录与公共 Documents 防卸载丢失）、云端独立定期历史快照与连续输入 10 秒保底自动保存。",
         ),
     )
 

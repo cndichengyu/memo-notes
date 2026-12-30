@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import com.memo.notes.NotesApp
+import com.memo.notes.backup.BackupManager
 import com.memo.notes.editor.AppFonts
 import com.memo.notes.security.PrivacyLock
 import com.memo.notes.sync.SyncState
@@ -45,6 +46,7 @@ import kotlinx.coroutines.launch
 private sealed interface SettingsSubDialog {
     data object Donate : SettingsSubDialog
     data object WebDav : SettingsSubDialog
+    data object BackupTransfer : SettingsSubDialog
     data object Update : SettingsSubDialog
     data object SetupPrivacy : SettingsSubDialog
     data object SetNewPassword : SettingsSubDialog
@@ -155,16 +157,17 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                 }
             }
 
-            // 云端同步（WebDAV）
-            SettingsSectionLabel("云端同步")
+            // 云端同步与备份迁移（WebDAV + 本地定期备份 + MD/TXT/JSON 导入导出）
+            SettingsSectionLabel("同步、备份与迁移")
             Box(Modifier.clip(RoundedCornerShape(22.dp))) {
                 val davCfg = WebDavSyncManager.config
                 val davState = WebDavSyncManager.state
                 val showQuickSync = davCfg.isActive
+                val bkCfg = BackupManager.config
                 Column {
                     GroupedRow(
                         first = true,
-                        last = !showQuickSync,
+                        last = false,
                         modifier = Modifier.heightIn(min = 58.dp),
                         onClick = { sub = SettingsSubDialog.WebDav },
                     ) {
@@ -172,7 +175,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                T("WebDAV 同步", size = 16.sp, modifier = Modifier.weight(1f))
+                                T("WebDAV 同步与还原", size = 16.sp, modifier = Modifier.weight(1f))
                                 if (davState is SyncState.Syncing && davState.progress != null) {
                                     T(
                                         "${(davState.progress * 100).roundToInt()}%",
@@ -192,8 +195,8 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                                 }
                             }
                             val subtitle = when {
-                                !davCfg.isConfigured -> "支持坚果云、Nextcloud、Alist 与自建网盘"
-                                !davCfg.enabled -> "已暂停（点击重新开启或编辑配置）"
+                                !davCfg.isConfigured -> "支持坚果云、Nextcloud、Alist 同步、云端还原与定期备份"
+                                !davCfg.enabled -> "已暂停（点击重新开启、还原或编辑配置）"
                                 davState is SyncState.Syncing -> davState.stage
                                 davState is SyncState.Error -> "同步失败：${davState.message}"
                                 davState is SyncState.Success -> "${davState.summary} · ${formatSyncTime(davState.at)}"
@@ -217,7 +220,7 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                         val busy = WebDavSyncManager.isSyncing
                         GroupedRow(
                             first = false,
-                            last = true,
+                            last = false,
                             modifier = Modifier.heightIn(min = 52.dp),
                             onClick = if (busy) null else ({ WebDavSyncManager.launchSync() }),
                         ) {
@@ -236,6 +239,27 @@ fun SettingsSheet(onDismiss: () -> Unit) {
                                 modifier = Modifier.weight(1f),
                             )
                         }
+                    }
+                    GroupedRow(
+                        first = false,
+                        last = true,
+                        modifier = Modifier.heightIn(min = 58.dp),
+                        onClick = { sub = SettingsSubDialog.BackupTransfer },
+                    ) {
+                        Icon(Ic.Backup, c.tint, 22.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                            T("备份与导入导出", size = 16.sp)
+                            val bkSub = buildList {
+                                add("MD / TXT / JSON")
+                                if (bkCfg.localAutoEnabled) add("本地${bkCfg.localInterval.label}自动备份")
+                                if (bkCfg.cloudAutoEnabled && davCfg.isConfigured) add("云端${bkCfg.cloudInterval.label}快照")
+                                if (!bkCfg.localAutoEnabled && !bkCfg.cloudAutoEnabled) add("本地/云端定期备份与还原")
+                            }.joinToString(" · ")
+                            T(bkSub, size = 12.sp, color = c.secondary, maxLines = 1)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Ic.ChevronRight, c.tertiary, 15.dp)
                     }
                 }
             }
@@ -550,6 +574,10 @@ fun SettingsSheet(onDismiss: () -> Unit) {
         null -> Unit
         SettingsSubDialog.Donate -> DonateCoffeeSheet(onDismiss = { sub = null })
         SettingsSubDialog.WebDav -> WebDavSheet(onDismiss = { sub = null })
+        SettingsSubDialog.BackupTransfer -> BackupTransferSheet(
+            onDismiss = { sub = null },
+            onOpenWebDav = { sub = SettingsSubDialog.WebDav },
+        )
         SettingsSubDialog.Update -> UpdateSheet(onDismiss = { sub = null })
         SettingsSubDialog.SetupPrivacy -> PrivacySetupSheet(
             onDismiss = { sub = null },

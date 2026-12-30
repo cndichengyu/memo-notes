@@ -46,8 +46,8 @@ export const REPO_URL = 'https://github.com/cndichengyu/memo-notes'
 export const RELEASES_URL = `${REPO_URL}/releases`
 export const ISSUES_URL = `${REPO_URL}/issues`
 export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`
-export const DEFAULT_VERSION = 'v1.8.1'
-export const DEFAULT_APK_NAME = 'memo-notes-v1.8.1.apk'
+export const DEFAULT_VERSION = 'v1.9.0'
+export const DEFAULT_APK_NAME = 'memo-notes-v1.9.0.apk'
 export const DEFAULT_APK_URL = `${REPO_URL}/releases/download/${DEFAULT_VERSION}/${DEFAULT_APK_NAME}`
 export const DEFAULT_APK_SIZE = '29.4 MB'
 
@@ -99,8 +99,8 @@ export const SHOWCASE_ITEMS: readonly ShowcaseItem[] = [
     id: 'media',
     badge: '⊞',
     badgeColor: '#00B5AD',
-    title: '图片、表格与勾选清单',
-    desc: '支持相册与拍照插图，全屏看图支持多图滑动、无损保存至相册与分享；全屏表格编辑器自由增删行列。',
+    title: '图片、长截图、表格与清单',
+    desc: '长截图高清保留、双击贴合屏幕宽度与惯性滑动，支持无损保存相册、原图分享与全屏表格编辑。',
     img: 'images/note-travel.png',
     caption: '正文内嵌高分图片、可编辑网格表格、勾选清单与块引用竖线',
   },
@@ -117,8 +117,8 @@ export const SHOWCASE_ITEMS: readonly ShowcaseItem[] = [
     id: 'gallery',
     badge: '◫',
     badgeColor: '#007AFF',
-    title: '文件夹、画廊视图与检索',
-    desc: '置顶与日期自动分组、长按直接多选与批量分享、30 天回收站与关键词实时高亮。',
+    title: '文件夹、画廊视图与高亮检索',
+    desc: '置顶与日期自动分组、长按多选与批量分享、全文搜索直达正文高亮与上一个/下一个精准跳转。',
     img: 'images/gallery.png',
     caption: '列表与画廊卡片一键切换，长按即刻进入多选，配合自定义文件夹、左滑操作与全文高亮搜索',
   },
@@ -163,8 +163,8 @@ export const FAQ_ITEMS: FaqItem[] = [
   },
   {
     value: 'privacy',
-    title: '应用会上传我的备忘录吗？支持多设备同步和版本更新吗？',
-    content: '应用默认完全离线运行，没有官方服务器、账号登录、广告或统计追踪。如需多设备同步，可在设置中配置自己的 WebDAV 网盘（支持坚果云、Nextcloud、Alist 与家庭 NAS），自由选择「原生无损」或「开放 Markdown」同步格式并实时查看同步进度；设置中还支持手动或按需开启应用内检查更新，自动优选国内高速节点多线程下载并一键升级。隐私笔记默认仅留在本机，未开启时首页自动隐藏。',
+    title: '应用会上传我的备忘录吗？支持跨软件迁移、定期备份和云端还原吗？',
+    content: '应用默认完全离线运行，没有官方服务器、账号登录、广告或统计追踪。内置完整的「备份与导入导出」功能，支持导入导出 Markdown、TXT 与 JSON（兼容常见第三方便签迁移），支持本地定期自动备份更新（防卸载与误删丢失）；如需多设备同步，可在设置中配置自己的 WebDAV 网盘（坚果云、Nextcloud、Alist 与家庭 NAS），支持实时双向同步、一键从 WebDAV 还原数据及云端定期历史快照。隐私笔记默认仅留在本机，未开启时首页自动隐藏。',
   },
   {
     value: 'apple',

@@ -118,7 +118,7 @@ fun FoldersScreen(
     showBottomBar: Boolean = true,
     onSelectFolder: ((FolderRef, String) -> Unit)? = null,
     onCompose: (() -> Unit)? = null,
-    onOpenSearchNote: ((Long, Long) -> Unit)? = null,
+    onOpenSearchNote: ((Long, Long, String?) -> Unit)? = null,
 ) {
     val c = LocalIos.current
     val repo = NotesApp.instance.repo
@@ -165,7 +165,7 @@ fun FoldersScreen(
     ProvideLiquidGlassBackdrop(backdrop) {
     Box(Modifier.fillMaxSize().background(c.groupedBg)) {
         Box(Modifier.fillMaxSize().liquidGlassBackdrop(backdrop, c.groupedBg)) {
-        if (searching) {
+        if (searching || query.isNotBlank()) {
             SearchResults(
                 query = query,
                 ref = FolderRef.All,
