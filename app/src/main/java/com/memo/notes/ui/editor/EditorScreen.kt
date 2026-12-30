@@ -1,13 +1,17 @@
 package com.memo.notes.ui.editor
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -83,6 +87,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.widget.NestedScrollView
 import androidx.lifecycle.Lifecycle
@@ -101,6 +106,7 @@ import com.memo.notes.editor.EditorTheme
 import com.memo.notes.editor.RichEditText
 import com.memo.notes.security.PrivacyLock
 import com.memo.notes.security.SecureWindowEffect
+import com.memo.notes.ui.Haptics
 import com.memo.notes.ui.LocalIsTop
 import com.memo.notes.ui.Navigator
 import com.memo.notes.ui.Route
@@ -163,6 +169,8 @@ fun EditorScreen(
 
     var panelOpen by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
+    var menuImages by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingSaveImages by remember { mutableStateOf<List<String>?>(null) }
     var attachMenu by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     var sketching by remember { mutableStateOf(false) }
@@ -351,6 +359,47 @@ fun EditorScreen(
         sketching = true
     }
 
+    fun performSaveNoteImages(images: List<String>) {
+        if (images.isEmpty()) return
+        scope.launch {
+            val (ok, total) = app.attachments.saveAllToGallery(images)
+            if (ok > 0) {
+                Haptics.tick(context)
+                val msg = when {
+                    total == 1 -> "已保存到相册"
+                    ok == total -> "已保存全部 $ok 张图片到相册"
+                    else -> "已保存 $ok/$total 张图片到相册"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "保存图片失败", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    val requestSaveImagesPerm = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val pending = pendingSaveImages
+        pendingSaveImages = null
+        if (granted && pending != null) {
+            performSaveNoteImages(pending)
+        } else if (!granted) {
+            Toast.makeText(context, "需要存储权限才能保存图片到相册", Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun saveNoteImagesToGallery(images: List<String>) {
+        if (images.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= 29 ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        ) {
+            performSaveNoteImages(images)
+        } else {
+            if (controller.locked) PrivacyLock.suppressAutoLockBriefly()
+            pendingSaveImages = images
+            requestSaveImagesPerm.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+
     val statusTopPx = with(density) { WindowInsets.statusBars.asPaddingValues().calculateTopPadding().roundToPx() }
     val backdrop = rememberLiquidGlassBackdrop {
         (controller.scrollY.toLong() shl 32) xor controller.drawVersion xor (if (lockedGate) 1L else 0L)
@@ -490,7 +539,11 @@ fun EditorScreen(
                                         }
                                         CapsuleButton(Ic.Ellipsis) {
                                             attachMenu = false
-                                            moreMenu = !moreMenu
+                                            val next = !moreMenu
+                                            if (next) {
+                                                menuImages = controller.imageFiles().distinct()
+                                            }
+                                            moreMenu = next
                                         }
                                     }
                                 }
@@ -634,31 +687,51 @@ fun EditorScreen(
                     transformOrigin = TransformOrigin(0.92f, 0f),
                     modifier = Modifier.statusBarsPadding().padding(top = 62.dp, end = 16.dp),
                     onDismiss = { moreMenu = false },
-                    items = if (controller.deleted) listOf(
-                        MenuItem("恢复", Ic.Restore) { controller.restore() },
-                    ) else listOf(
-                        MenuItem("在备忘录中查找", Ic.Search) { finding = true },
-                        MenuItem("移动备忘录", Ic.MoveFolder) { moving = true },
-                        MenuItem(if (controller.pinned) "取消置顶" else "置顶", Ic.Pin) { controller.togglePin() },
-                        MenuItem(
-                            title = if (controller.locked) "移出隐私笔记" else "移入隐私笔记",
-                            icon = if (controller.locked) Ic.Unlock else Ic.Lock,
-                        ) {
-                            if (controller.locked) {
-                                controller.updateLocked(false)
-                            } else if (PrivacyLock.isConfigured) {
-                                controller.updateLocked(true)
-                            } else {
-                                showSetPasswordForLock = true
+                    items = if (controller.deleted) buildList {
+                        add(MenuItem("恢复", Ic.Restore) { controller.restore() })
+                        if (menuImages.isNotEmpty()) {
+                            add(
+                                MenuItem(
+                                    title = if (menuImages.size == 1) "保存图片到相册" else "保存全部图片 (${menuImages.size})",
+                                    icon = Ic.Download,
+                                ) { saveNoteImagesToGallery(menuImages) }
+                            )
+                        }
+                    } else buildList {
+                        add(MenuItem("在备忘录中查找", Ic.Search) { finding = true })
+                        if (menuImages.isNotEmpty()) {
+                            add(
+                                MenuItem(
+                                    title = if (menuImages.size == 1) "保存图片到相册" else "保存全部图片 (${menuImages.size})",
+                                    icon = Ic.Download,
+                                ) { saveNoteImagesToGallery(menuImages) }
+                            )
+                        }
+                        add(MenuItem("移动备忘录", Ic.MoveFolder) { moving = true })
+                        add(MenuItem(if (controller.pinned) "取消置顶" else "置顶", Ic.Pin) { controller.togglePin() })
+                        add(
+                            MenuItem(
+                                title = if (controller.locked) "移出隐私笔记" else "移入隐私笔记",
+                                icon = if (controller.locked) Ic.Unlock else Ic.Lock,
+                            ) {
+                                if (controller.locked) {
+                                    controller.updateLocked(false)
+                                } else if (PrivacyLock.isConfigured) {
+                                    controller.updateLocked(true)
+                                } else {
+                                    showSetPasswordForLock = true
+                                }
                             }
-                        },
-                        null,
-                        MenuItem("删除", Ic.Trash, destructive = true) {
-                            controller.trash {
-                                if (onTrashed != null) onTrashed() else nav.pop()
+                        )
+                        add(null)
+                        add(
+                            MenuItem("删除", Ic.Trash, destructive = true) {
+                                controller.trash {
+                                    if (onTrashed != null) onTrashed() else nav.pop()
+                                }
                             }
-                        },
-                    ),
+                        )
+                    },
                 )
             }
 
@@ -707,8 +780,13 @@ fun EditorScreen(
         MoveSheet(currentFolder = controller.folderId, onDismiss = { moving = false }, onPick = { controller.moveTo(it); moving = false })
     }
     if (!lockedGate) {
-        controller.imageToShow?.let { file ->
-            ImageViewer(file = file, onDismiss = { controller.imageToShow = null })
+        controller.imageToShow?.let { preview ->
+            ImageViewer(
+                files = preview.files,
+                initialIndex = preview.initialIndex,
+                locked = controller.locked,
+                onDismiss = { controller.imageToShow = null },
+            )
         }
         controller.tableEdit?.let { (offset, cells) ->
             TableEditor(

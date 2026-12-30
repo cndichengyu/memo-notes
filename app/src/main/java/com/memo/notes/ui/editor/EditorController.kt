@@ -31,6 +31,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+data class ImagePreview(
+    val files: List<String>,
+    val initialIndex: Int,
+)
+
 /**
  * 编辑页状态：加载、自动保存（停止输入 0.6 秒后，编码在后台线程）、离开时清理空白备忘录。
  * 所有写库操作通过 [saveMutex] 串行并在应用级协程落盘，避免快速返回时丢改动或重复插入。
@@ -65,7 +70,7 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
     var scrolled by mutableStateOf(false)
     var scrollY by mutableIntStateOf(0)
     var drawVersion by mutableLongStateOf(0L)
-    var imageToShow by mutableStateOf<String?>(null)
+    var imageToShow by mutableStateOf<ImagePreview?>(null)
     var tableEdit by mutableStateOf<Pair<Int, List<List<String>>>?>(null)
     var linkToOpen by mutableStateOf<String?>(null)
     /** 新建笔记首次落盘拿到数据库 ID 后回调（供平板多栏模式即时高亮当前编辑项） */
@@ -180,9 +185,20 @@ class EditorController(route: Route.Editor) : RichEditText.Listener {
         this.canRedo = canRedo
     }
 
-    override fun onImageTapped(file: String) {
-        imageToShow = file
+    override fun onImageTapped(offset: Int, file: String) {
+        val all = editor?.imageAttachments().orEmpty()
+        if (all.isEmpty()) {
+            imageToShow = ImagePreview(listOf(file), 0)
+            return
+        }
+        val idx = all.indexOfFirst { it.first == offset && it.second == file }
+            .takeIf { it >= 0 }
+            ?: all.indexOfFirst { it.second == file }.coerceAtLeast(0)
+        imageToShow = ImagePreview(all.map { it.second }, idx)
     }
+
+    /** 返回当前备忘录中包含的所有图片附件文件名（按正文先后顺序） */
+    fun imageFiles(): List<String> = editor?.imageAttachments()?.map { it.second }.orEmpty()
 
     override fun onTableTapped(offset: Int, cells: List<List<String>>) {
         tableEdit = offset to cells

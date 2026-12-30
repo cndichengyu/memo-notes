@@ -54,7 +54,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
         fun onContentChanged() {}
         fun onFormatChanged(state: FormatState) {}
         fun onHistoryChanged(canUndo: Boolean, canRedo: Boolean) {}
-        fun onImageTapped(file: String) {}
+        fun onImageTapped(offset: Int, file: String) {}
         fun onTableTapped(offset: Int, cells: List<List<String>>) {}
         fun onLinkTapped(url: String) {}
     }
@@ -862,6 +862,15 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
         forceRelayoutBlocks()
     }
 
+    /** 按文档先后顺序返回当前所有图片附件的 (字符偏移, 文件名) */
+    fun imageAttachments(): List<Pair<Int, String>> {
+        val s = text ?: return emptyList()
+        return s.getSpans(0, s.length, ImageAttachmentSpan::class.java)
+            .map { s.getSpanStart(it) to it.file }
+            .filter { it.first >= 0 }
+            .sortedBy { it.first }
+    }
+
     fun deleteAttachment(offset: Int) = command { s ->
         if (offset !in 0 until s.length || s[offset] != OBJ) return@command
         val end = if (offset + 1 < s.length - 1 && s[offset + 1] == '\n') offset + 2 else offset + 1
@@ -916,7 +925,7 @@ class RichEditText(context: Context, theme: EditorTheme, private val attachments
         when (h.type) {
             HIT_CHECK -> toggleCheckAt(h.offset)
             HIT_IMAGE -> s.getSpans(h.offset, h.offset + 1, ImageAttachmentSpan::class.java).firstOrNull()
-                ?.let { listener?.onImageTapped(it.file) }
+                ?.let { listener?.onImageTapped(h.offset, it.file) }
             HIT_TABLE -> s.getSpans(h.offset, h.offset + 1, TableAttachmentSpan::class.java).firstOrNull()
                 ?.let { listener?.onTableTapped(h.offset, it.cells) }
             HIT_LINK -> h.url?.let { listener?.onLinkTapped(it) }

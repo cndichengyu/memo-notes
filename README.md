@@ -30,11 +30,11 @@
 
 官网与应用内更新均内置**国内多节点自动测速 + 4 线程分片高速下载**，国内用户推荐优先使用下方高速加速线路（或前往 [官网](https://cndichengyu.github.io/memo-notes/) 自动测速下载）：
 
-- **[国内高速线路 1（推荐）](https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.0/memo-notes-v1.8.0.apk)**
-- **[国内高速线路 2](https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.0/memo-notes-v1.8.0.apk)**
-- **[国内高速线路 3](https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.0/memo-notes-v1.8.0.apk)**
-- **[国内高速线路 4](https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.0/memo-notes-v1.8.0.apk)**
-- **[GitHub 官方直链 (memo-notes-v1.8.0.apk)](https://github.com/cndichengyu/memo-notes/releases/download/v1.8.0/memo-notes-v1.8.0.apk)** · [查看全部 Releases 版本](https://github.com/cndichengyu/memo-notes/releases/latest)
+- **[国内高速线路 1（推荐）](https://gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk)**
+- **[国内高速线路 2](https://gh-proxy.com/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk)**
+- **[国内高速线路 3](https://hk.gh-proxy.org/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk)**
+- **[国内高速线路 4](https://gh.ddlc.top/https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk)**
+- **[GitHub 官方直链 (memo-notes-v1.8.1.apk)](https://github.com/cndichengyu/memo-notes/releases/download/v1.8.1/memo-notes-v1.8.1.apk)** · [查看全部 Releases 版本](https://github.com/cndichengyu/memo-notes/releases/latest)
 
 - **系统要求**：Android 8.0（API 26）及以上
 - **字体与表情**：内置字体与 Fluent 渐变表情依赖 Android 10（API 29）的自定义字体回退接口，应用内支持随时切换为系统自带字体或系统自带表情；Android 8 / 9 设备自动使用系统默认样式
@@ -92,7 +92,7 @@
   - 编辑辅助：快照级撤销 / 重做、备忘录内查找与逐项定位、自动识别并打开链接；支持接收其他应用通过系统分享发来的 HTML 富文本、Markdown、纯文本、表格与单/多张图片，同时支持外部剪贴板 HTML 富文本粘贴与带 HTML 格式的双向分享
   - 顺滑编辑转场：底栏与键盘悬浮工具栏平滑上抬形变、`Aa` 格式面板与五色调色板弹性展开收起、插入/更多菜单双向液态绽放回缩，键盘与格式面板互切无跳动
 - **图片、表格与手绘**
-  - **图片附件**：支持从相册选择或拍照插入；点按图片支持全屏查看、双指缩放与双击放大
+  - **图片附件与全屏看图**：支持从相册选择或拍照插入；点按图片进入沉浸深色全屏看图，支持双指缩放、双击定点放大、多图左右滑动切换、**原图无损保存至系统相册**、**一键保存全部图片**与**系统原图分享**；编辑页右上角「更多」菜单亦可一键导出整篇笔记的全部插图
   - **可编辑表格**：正文中内嵌表格卡片，点按进入全屏表格编辑器，支持自由增删行列
   - **手绘涂鸦**：内置全屏手绘画板，提供 6 色画笔、橡皮擦及撤销 / 重做，完成后自动裁边并插回正文
 - **清爽高效的组织方式**

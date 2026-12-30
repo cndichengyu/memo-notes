@@ -46,10 +46,10 @@ export const REPO_URL = 'https://github.com/cndichengyu/memo-notes'
 export const RELEASES_URL = `${REPO_URL}/releases`
 export const ISSUES_URL = `${REPO_URL}/issues`
 export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`
-export const DEFAULT_VERSION = 'v1.8.0'
-export const DEFAULT_APK_NAME = 'memo-notes-v1.8.0.apk'
+export const DEFAULT_VERSION = 'v1.8.1'
+export const DEFAULT_APK_NAME = 'memo-notes-v1.8.1.apk'
 export const DEFAULT_APK_URL = `${REPO_URL}/releases/download/${DEFAULT_VERSION}/${DEFAULT_APK_NAME}`
-export const DEFAULT_APK_SIZE = '29.3 MB'
+export const DEFAULT_APK_SIZE = '29.4 MB'
 
 export const DOWNLOAD_MIRRORS: readonly DownloadMirror[] = [
   { id: 'gh-proxy-org', name: '高速线路 1', prefix: 'https://gh-proxy.org/', ping: 'https://gh-proxy.org/', defaultBadge: '测速中' },
@@ -100,7 +100,7 @@ export const SHOWCASE_ITEMS: readonly ShowcaseItem[] = [
     badge: '⊞',
     badgeColor: '#00B5AD',
     title: '图片、表格与勾选清单',
-    desc: '支持相册与拍照插图（双指缩放查看）、全屏表格编辑器自由增删行列。',
+    desc: '支持相册与拍照插图，全屏看图支持多图滑动、无损保存至相册与分享；全屏表格编辑器自由增删行列。',
     img: 'images/note-travel.png',
     caption: '正文内嵌高分图片、可编辑网格表格、勾选清单与块引用竖线',
   },

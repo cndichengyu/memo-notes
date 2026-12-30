@@ -34,24 +34,20 @@ object AppChangelog {
     private const val KEY_OTA_TITLE = "changelog_ota_title"
     private const val KEY_OTA_NOTES = "changelog_ota_notes"
 
-    private const val BUILTIN_VERSION = "1.8.0"
-    private const val BUILTIN_HEADLINE = "桌面小组件、平板横屏多栏与编辑器排版修复"
+    private const val BUILTIN_VERSION = "1.8.1"
+    private const val BUILTIN_HEADLINE = "笔记图片无损保存到相册、多图滑动浏览与一键批量导出"
     private val BUILTIN_HIGHLIGHTS = listOf(
         ChangeHighlight(
-            title = "全新 iOS 风格桌面小组件",
-            detail = "新增「备忘录列表（4×2）」与「快速便签（2×2）」两款可自由缩放桌面小组件，自动适配深浅色模式与数据实时刷新，支持选择文件夹或固定单篇备忘录、一键新建与直达编辑（严格隐藏隐私笔记）。",
+            title = "笔记图片一键无损保存到本地相册",
+            detail = "点开笔记内任意插图或手绘涂鸦，底部直接提供「保存图片」与「分享」按钮；原图字节直写系统相册（Pictures/MemoNotes），零二次压缩、保留原始分辨率与格式，Android 10+ 无需申请额外存储权限。",
         ),
         ChangeHighlight(
-            title = "平板横屏与折叠屏多栏自适应",
-            detail = "大屏横屏自动切换为 iPadOS 风格三栏（文件夹 + 列表 + 实时编辑）与双栏分屏布局，支持侧栏折叠与全屏专注写作，正文居中舒适行宽，横竖屏旋转无缝保留草稿。",
+            title = "全屏图片查看器多图滑动与一键保存全部",
+            detail = "单篇笔记包含多张图片时，支持在全屏看图页左右滑动切换、顶部显示页码指示与「保存全部」一键批量导出，同时优化了深色沉浸外观、单击隐藏工具栏、双击定点放大与边界限位。",
         ),
         ChangeHighlight(
-            title = "修复空白清单行换行格式消失",
-            detail = "在无文字的空白清单项上按回车换行时，保留原空白清单格并延续清单格式（与苹果备忘录一致），需要退出清单时按退格键或点击清单按钮即可。",
-        ),
-        ChangeHighlight(
-            title = "彻底修复修改首行小标题后文字重叠",
-            detail = "根治连续输入多行文字后将第一行修改为小标题 / 标题时，下方两行文字因布局缓存滞留导致的重叠或错位问题。",
+            title = "编辑页「更多」菜单快捷导出图片",
+            detail = "当笔记内包含图片时，右上角「…」菜单自动显示「保存图片到相册 / 保存全部图片」，无需逐张点开即可一键导出整篇笔记的全部插图；隐私笔记看图同步开启防截屏保护。",
         ),
     )
 

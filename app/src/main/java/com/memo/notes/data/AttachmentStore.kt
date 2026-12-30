@@ -1,15 +1,24 @@
 package com.memo.notes.data
 
+import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import com.memo.notes.core.AppExecutors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -102,6 +111,102 @@ class AttachmentStore(private val context: Context) {
                 if (t !== decoded) t.recycle()
                 decoded.recycle()
             }
+        }
+    }
+
+    /** 将附件原图无损保存到系统相册（Pictures/MemoNotes），保留原始分辨率与格式 */
+    suspend fun saveToGallery(name: String, indexSuffix: Int? = null): Boolean = withContext(AppExecutors.io) {
+        val safe = File(name).name
+        if (safe.isEmpty() || safe != name || safe.contains("..")) return@withContext false
+        val src = file(safe)
+        if (!src.isFile || src.length() <= 0L) return@withContext false
+        val (ext, mime) = detectImageFormat(src)
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val suffix = if (indexSuffix != null) "_%02d".format(Locale.US, indexSuffix) else ""
+        val displayName = "MemoNotes_${stamp}${suffix}.$ext"
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 29) {
+                val resolver = context.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+                    put(MediaStore.Images.Media.MIME_TYPE, mime)
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/MemoNotes")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return@runCatching false
+                try {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        src.inputStream().use { inp -> inp.copyTo(out, 64 * 1024) }
+                    } ?: throw IllegalStateException("openOutputStream returned null")
+                    val done = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                    resolver.update(uri, done, null, null)
+                    true
+                } catch (t: Throwable) {
+                    try { resolver.delete(uri, null, null) } catch (_: Throwable) {}
+                    throw t
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val outDir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                    "MemoNotes",
+                )
+                if (!outDir.exists() && !outDir.mkdirs()) return@runCatching false
+                var outFile = File(outDir, displayName)
+                var dup = 1
+                while (outFile.exists()) {
+                    outFile = File(outDir, "MemoNotes_${stamp}${suffix}_$dup.$ext")
+                    dup++
+                }
+                src.inputStream().use { inp ->
+                    FileOutputStream(outFile).use { out -> inp.copyTo(out, 64 * 1024) }
+                }
+                MediaScannerConnection.scanFile(context, arrayOf(outFile.absolutePath), arrayOf(mime), null)
+                true
+            }
+        }.getOrDefault(false)
+    }
+
+    /** 批量保存笔记内多张不重复图片到系统相册，返回 (成功张数, 总张数) */
+    suspend fun saveAllToGallery(names: List<String>): Pair<Int, Int> {
+        val unique = names.distinct()
+        if (unique.isEmpty()) return 0 to 0
+        var ok = 0
+        unique.forEachIndexed { idx, name ->
+            if (saveToGallery(name, indexSuffix = if (unique.size > 1) idx + 1 else null)) ok++
+        }
+        return ok to unique.size
+    }
+
+    /** 按文件头魔数与扩展名识别图片 MIME 类型（供相册保存与系统分享共用） */
+    fun mimeTypeOf(file: File): String = detectImageFormat(file).second
+
+    private fun detectImageFormat(file: File): Pair<String, String> {
+        val head = ByteArray(12)
+        val read = runCatching { file.inputStream().use { it.read(head) } }.getOrDefault(0)
+        if (read >= 4) {
+            if (head[0] == 0x89.toByte() && head[1] == 0x50.toByte() && head[2] == 0x4E.toByte() && head[3] == 0x47.toByte()) {
+                return "png" to "image/png"
+            }
+            if (head[0] == 0xFF.toByte() && head[1] == 0xD8.toByte() && head[2] == 0xFF.toByte()) {
+                return "jpg" to "image/jpeg"
+            }
+            if (read >= 12 &&
+                head[0] == 0x52.toByte() && head[1] == 0x49.toByte() && head[2] == 0x46.toByte() && head[3] == 0x46.toByte() &&
+                head[8] == 0x57.toByte() && head[9] == 0x45.toByte() && head[10] == 0x42.toByte() && head[11] == 0x50.toByte()
+            ) {
+                return "webp" to "image/webp"
+            }
+            if (head[0] == 0x47.toByte() && head[1] == 0x49.toByte() && head[2] == 0x46.toByte() && head[3] == 0x38.toByte()) {
+                return "gif" to "image/gif"
+            }
+        }
+        return when (file.extension.lowercase(Locale.US)) {
+            "png" -> "png" to "image/png"
+            "webp" -> "webp" to "image/webp"
+            "gif" -> "gif" to "image/gif"
+            else -> "jpg" to "image/jpeg"
         }
     }
 
